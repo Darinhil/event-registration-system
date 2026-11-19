@@ -597,7 +597,7 @@ const exportFilteredExcel = async () => {
       row.phone || '-',
       row.gender || '-',
       row.age || '-',
-      row.photoConsent ? 'Yes' : 'No',
+      row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '',
       row.ethnicity || '-',
       row.disabilities.join(', ') || '-',
       row.registeredAt ? dateTimeLabel(row.registeredAt) : '-',
@@ -642,7 +642,7 @@ const exportFilteredPdf = () => {
   popup.onload = () => { popup.focus(); popup.print() }
   const headers = ['#', 'Full name', 'Registration code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Status', 'Checked-in time', ...dynamicColumns.value.map((field) => field.label)]
   const rowsHtml = filteredRows.value.map((row, index) => {
-    const values = [index + 1, row.name, row.code || '—', row.email || '—', row.phone || '—', row.gender || '—', row.age || '—', row.photoConsent ? 'Yes' : 'No', row.checkedInAt ? 'Checked in' : 'Not checked in', row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '—', ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)))]
+    const values = [index + 1, row.name, row.code || '—', row.email || '—', row.phone || '—', row.gender || '—', row.age || '—', row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '', row.checkedInAt ? 'Checked in' : 'Not checked in', row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '—', ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)))]
     return `<tr>${values.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`
   }).join('')
   const title = selectedEvent.value?.name || 'Attendee list'
@@ -810,7 +810,7 @@ onBeforeUnmount(() => {
                       </td>
                       <td data-label="Gender"><span class="at-code-badge">{{ row.gender || '—' }}</span></td>
                       <td data-label="Age Group"><span class="at-code-badge">{{ row.age || '—' }}</span></td>
-                      <td data-label="Photo/Media"><span v-if="row.checkedInAt" class="at-consent-badge" :class="row.photoConsent ? 'is-yes' : 'is-no'">Photo/Media: {{ row.photoConsent ? 'Yes' : 'No' }}</span><template v-else>—</template></td>
+                      <td data-label="Photo/Media"><span v-if="row.checkedInAt" class="at-consent-badge" :class="row.photoConsent ? 'is-yes' : 'is-no'">Photo/Media: {{ row.photoConsent ? 'Yes' : 'No' }}</span></td>
                       <td data-label="Registered Date" class="at-reference-time"><time v-if="row.registeredAt" :datetime="row.registeredAt.toISOString()">{{ row.registeredAt.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }) }}</time><template v-else>—</template></td>
                       <td class="at-cell-actions at-reference-row-actions">
                         <button type="button" class="at-icon-action" :aria-label="`View ${row.name}`" title="View" @click="openDetails(row)"><AppIcon name="eye" :size="15" /></button>
