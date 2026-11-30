@@ -631,8 +631,9 @@ const loadEvent = async () => {
     Object.assign(event, { name: item.name || '', description: item.description || '', category: item.category || 'Conference', image: item.branding?.image || '', start_date: start.date, start_time: start.time, end_date: end.date, end_time: end.time, location: item.location || '', location_url: item.location_url || '', maximum_participants: item.capacity || 200, registration_start: settings.registration_start?.slice(0, 10) || '', deadline: settings.registration_end?.slice(0, 10) || '', allow_registration: settings.allow_registration !== false })
     agenda.value = Array.isArray(loadedFormConfig.value.agenda) ? loadedFormConfig.value.agenda.map((session, index) => ({ ...session, id: session.id ?? index + 1, day: Number(session.day) || 1 })) : []
     imagePreview.value = event.image
-    if (Array.isArray(item.enabled_fields) && item.enabled_fields.length && item.enabled_fields.every((field) => field && typeof field === 'object' && field.label)) {
-      fields.value = item.enabled_fields.map((field, index) => ({ ...field, id: field.id || index + 1, required: Boolean(field.required), options: field.options || [], settings: field.settings || {} }))
+    const savedFormFields = Array.isArray(item.form_fields) ? item.form_fields : item.enabled_fields
+    if (Array.isArray(savedFormFields) && savedFormFields.length && savedFormFields.every((field) => field && typeof field === 'object' && field.label)) {
+      fields.value = savedFormFields.map((field, index) => ({ ...field, id: field.id || index + 1, required: Boolean(field.required), options: field.options || [], settings: field.settings || {} }))
     } else {
       const { data: formData } = await api.get(`/events/${eventId.value}/form`)
       const formSettings = formData.data?.settings || formData.data?.config?.settings || {}
