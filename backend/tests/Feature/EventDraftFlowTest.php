@@ -132,6 +132,25 @@ class EventDraftFlowTest extends TestCase
         $this->putJson("/api/admin/events/{$id}", ['name' => 'Renamed forum'])->assertOk()->assertJsonPath('status', 'published');
     }
 
+    public function test_event_details_return_the_canonical_form_builder_fields(): void
+    {
+        $this->admin();
+        $id = $this->postJson('/api/admin/events', $this->fullEvent([
+            'form_fields' => [['label' => 'Original question', 'type' => 'text', 'required' => true]],
+        ]))->json('id');
+
+        $this->putJson("/api/admin/events/{$id}/form-builder", [
+            'form_title' => 'Updated form',
+            'config' => ['steps' => [['id' => 's0', 'name' => 'Step 1']]],
+            'fields' => [['label' => 'Managed question', 'type' => 'text', 'required' => true]],
+        ])->assertOk();
+        $this->assertSame(['Managed question'], Event::findOrFail($id)->formFields()->pluck('label')->all());
+
+        $this->getJson("/api/events/{$id}")
+            ->assertOk()
+            ->assertJsonPath('data.form_fields.0.label', 'Managed question');
+    }
+
     public function test_draft_events_do_not_accept_registrations(): void
     {
         $this->admin();

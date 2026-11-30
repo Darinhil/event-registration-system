@@ -41,6 +41,10 @@ class EventController extends Controller
         $staff = $this->authorizePublicView($request->user('sanctum'), $event);
         $registered = $event->registrations()->count();
         $data = $event->load('creator:id,name')->only(['id', 'name', 'category', 'description', 'starts_at', 'ends_at', 'location', 'location_url', 'capacity', 'branding', 'enabled_fields', 'form_config', 'status', 'creator']);
+        // The event editor must read the canonical form-builder fields. The
+        // legacy enabled_fields column is not updated by the form builder and
+        // can otherwise cause saving event details to restore an old form.
+        $data['form_fields'] = $event->formFields()->get(['id', 'label', 'description', 'placeholder', 'type', 'required', 'options', 'settings', 'sort_order']);
         if ($staff) {
             $data['check_in_qr_token'] = $event->check_in_qr_token;
         }
