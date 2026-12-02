@@ -47,7 +47,12 @@ class FormFieldSync
         }
         $this->remapConditions($keep, $idMap);
 
-        $removed = $existing->except($keep);
+        // Collection::except() is easy to misuse here because the incoming
+        // ids and collection keys may be strings/integers from JSON/database.
+        // Compare the model ids explicitly so replacing a field really removes
+        // the old field instead of leaving both versions in the form.
+        $keepIds = array_map('intval', $keep);
+        $removed = $existing->filter(fn (FormField $field, $key): bool => ! in_array((int) $key, $keepIds, true));
         if ($removed->isEmpty()) return;
 
         // Preserve labels of removed fields that already hold answers.
