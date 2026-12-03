@@ -28,6 +28,8 @@ const resultHeading = ref(null)
 const initials = computed(() => (registration.value?.full_name || auth.user?.name || 'A').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase())
 const formEntries = computed(() => Object.entries(registration.value?.form_values || {}))
 const alreadyIn = computed(() => Boolean(registration.value?.checked_in_at) && !store.result)
+// Multi-day events: one registration, one check-in per day. Name the day being checked in for.
+const dayNote = computed(() => registration.value?.is_multi_day && registration.value?.check_in_day ? ` for Day ${registration.value.check_in_day.day_number}` : '')
 const justCheckedIn = computed(() => Boolean(store.result))
 const checkedInAt = computed(() => store.result?.check_in?.checked_in_at || registration.value?.checked_in_at)
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'Date to be confirmed')
@@ -171,12 +173,11 @@ const steps = [
           <!-- Checked in (now, or earlier) -->
           <section v-else-if="justCheckedIn || alreadyIn" class="ci-card ci-done" aria-live="polite">
             <span class="ci-done__check"><AppIcon name="check" :size="34" /></span>
-            <h2 ref="resultHeading" tabindex="-1">{{ justCheckedIn ? 'You’re checked in!' : 'You’re already checked in' }}</h2>
+            <h2 ref="resultHeading" tabindex="-1">{{ justCheckedIn ? `You’re checked in${dayNote}!` : `You’re already checked in${dayNote}` }}</h2>
             <p>Welcome, <strong>{{ (registration.full_name || auth.user?.name || '').split(' ')[0] }}</strong>. Your attendance at <strong>{{ registration.event_name }}</strong> is recorded.</p>
             <p class="ci-done__time"><AppIcon name="clock" :size="15" />Checked in {{ fmtDay(checkedInAt) }} at {{ fmtTime(checkedInAt) }}</p>
             <div class="ci-actions">
-              <RouterLink class="ci-btn ci-btn--ghost" to="/me">My registrations</RouterLink>
-              <button type="button" class="ci-btn ci-btn--primary" @click="reset"><AppIcon name="scan" :size="16" />Check in to another event</button>
+              <RouterLink class="ci-btn ci-btn--primary" to="/me">My registrations</RouterLink>
             </div>
           </section>
 
@@ -185,7 +186,8 @@ const steps = [
             <p class="ci-eyebrow">Registration found</p>
             <h2 id="ci-confirm-title" ref="resultHeading" tabindex="-1">{{ registration.event_name }}</h2>
             <ul class="ci-facts">
-              <li><AppIcon name="calendar" :size="16" />{{ fmtDay(registration.event_starts_at || registration.event_date) }}<template v-if="registration.event_starts_at"> · {{ fmtTime(registration.event_starts_at) }}</template></li>
+              <li v-if="dayNote"><AppIcon name="calendar" :size="16" />Checking in{{ dayNote }} · {{ fmtDay(`${registration.check_in_day.date}T12:00:00`) }}</li>
+              <li v-else><AppIcon name="calendar" :size="16" />{{ fmtDay(registration.event_starts_at || registration.event_date) }}<template v-if="registration.event_starts_at"> · {{ fmtTime(registration.event_starts_at) }}</template></li>
               <li><AppIcon name="pin" :size="16" /><LocationLink :location="registration.event_current_location || registration.event_location" fallback="Venue to be confirmed" /></li>
             </ul>
             <div class="ci-person">

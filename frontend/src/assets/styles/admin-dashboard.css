@@ -485,6 +485,10 @@ button:focus:not(:focus-visible) {
 .reference-status { grid-column:span 5; }
 .reference-upcoming { grid-column:span 7; }
 .reference-performance { grid-column:1 / -1; }
+.reference-daily { grid-column:1 / -1; }
+.reference-daily__event { display:grid; gap:2px; color:inherit; text-decoration:none; }
+.reference-daily__event:hover strong { color:#0b7f62; }
+.reference-daily__event small { display:flex; align-items:center; gap:8px; color:#6f8295; }
 .reference-years { grid-column:span 7; }
 .reference-actions { grid-column:span 5; }
 

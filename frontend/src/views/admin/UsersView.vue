@@ -331,7 +331,9 @@ const loadWorkspace = async () => {
   loading.value = true
   eventsError.value = ''
   try {
-    const { data } = await api.get('/admin/events', { timeout: 8000 })
+    // The app-wide timeout: on a single-threaded dev server this request waits behind the
+    // page's other requests, and a shorter limit failed while the server was simply busy.
+    const { data } = await api.get('/admin/events')
     const list = data.data ?? data
     if (!Array.isArray(list)) throw new Error('The events response was not a list.')
     events.value = list.map(normalizeEvent)
@@ -796,7 +798,6 @@ onBeforeUnmount(() => {
                     <th scope="col" :aria-sort="ariaSort('name')"><button type="button" class="at-sort" @click="sortColumn('name')">Name<AppIcon :name="ariaSort('name') === 'descending' ? 'arrow-down' : ariaSort('name') === 'ascending' ? 'arrow-up' : 'sort'" :size="13" /></button></th>
                     <th scope="col">Gender</th>
                     <th scope="col">Age Group</th>
-                    <th scope="col">Photo/Media</th>
                     <th scope="col" :aria-sort="ariaSort('registered')"><button type="button" class="at-sort" @click="sortColumn('registered')">Registered Date<AppIcon :name="ariaSort('registered') === 'descending' ? 'arrow-down' : ariaSort('registered') === 'ascending' ? 'arrow-up' : 'sort'" :size="13" /></button></th>
                     <th scope="col" class="at-reference-actions-heading">Actions</th>
                   </tr></thead>
@@ -810,7 +811,10 @@ onBeforeUnmount(() => {
                       </td>
                       <td data-label="Gender"><span class="at-code-badge">{{ row.gender || '—' }}</span></td>
                       <td data-label="Age Group"><span class="at-code-badge">{{ row.age || '—' }}</span></td>
+<<<<<<< HEAD
                       <td data-label="Photo/Media"><span v-if="row.checkedInAt" class="at-consent-badge" :class="row.photoConsent ? 'is-yes' : 'is-no'">Photo/Media: {{ row.photoConsent ? 'Yes' : 'No' }}</span></td>
+=======
+>>>>>>> e86662261069d76ac86efde56f3e01f0858337e7
                       <td data-label="Registered Date" class="at-reference-time"><time v-if="row.registeredAt" :datetime="row.registeredAt.toISOString()">{{ row.registeredAt.toLocaleString(undefined, { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }) }}</time><template v-else>—</template></td>
                       <td class="at-cell-actions at-reference-row-actions">
                         <button type="button" class="at-icon-action" :aria-label="`View ${row.name}`" title="View" @click="openDetails(row)"><AppIcon name="eye" :size="15" /></button>
