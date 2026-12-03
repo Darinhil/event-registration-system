@@ -8,6 +8,12 @@ import LocationLink from '../../components/LocationLink.vue'
 import { useRegistrationStore } from '../../stores/registration'
 import { getRegistration } from '../../services/registrationService'
 import { buildPassImage } from '../../utils/passImage'
+import { formatDay, todayKey } from '../../utils/eventDays'
+
+// One registration and QR code for the whole event; it is checked in once on each day.
+const dayStatus = (day) => day.checked_in_at
+  ? { tone: 'in', text: `Checked in ${new Date(day.checked_in_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
+  : day.date < todayKey() ? { tone: 'off', text: 'Absent' } : { tone: 'wait', text: 'Not yet' }
 
 const route = useRoute()
 const store = useRegistrationStore()
@@ -28,18 +34,27 @@ const location = computed(() => registration.value?.event_current_location || re
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString()
 const fmtDay = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 const fmtTime = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-const dateLabel = computed(() => startsAt.value ? fmtDay(startsAt.value) : 'Date to be confirmed')
+// A multi-day event reads as a short range ("Wed, Dec 2 – Thu, Dec 3, 2026"), not two long dates.
+const multiDay = computed(() => Boolean(registration.value?.is_multi_day))
+const fmtShortDay = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+const dateLabel = computed(() => {
+  if (!startsAt.value) return 'Date to be confirmed'
+  if (multiDay.value && endsAt.value) return `${fmtShortDay(startsAt.value)} – ${fmtShortDay(endsAt.value)}, ${new Date(endsAt.value).getFullYear()}`
+  return fmtDay(startsAt.value)
+})
 const timeLabel = computed(() => {
   if (!startsAt.value) return ''
   if (!endsAt.value) return fmtTime(startsAt.value)
+  if (multiDay.value) return `${registration.value.attendance_days?.length || 2} days · starts ${fmtTime(startsAt.value)}, ends ${fmtTime(endsAt.value)}`
   return sameDay(startsAt.value, endsAt.value) ? `${fmtTime(startsAt.value)} – ${fmtTime(endsAt.value)}` : `${fmtTime(startsAt.value)} – ${fmtDay(endsAt.value)}, ${fmtTime(endsAt.value)}`
 })
+const daysAttended = computed(() => (registration.value?.attendance_days || []).filter((item) => item.checked_in_at).length)
 const month = computed(() => startsAt.value ? new Date(startsAt.value).toLocaleDateString(undefined, { month: 'short' }) : '')
 const day = computed(() => startsAt.value ? new Date(startsAt.value).getDate() : '')
 const isPast = computed(() => Boolean((endsAt.value || startsAt.value) && new Date(endsAt.value || startsAt.value) < new Date()))
 const status = computed(() => {
   const r = registration.value
-  if (r?.checked_in_at || r?.status === 'checked_in') return { key: 'in', label: 'Checked in' }
+  if (r?.checked_in_at || (!multiDay.value && r?.status === 'checked_in')) return { key: 'in', label: multiDay.value && r?.check_in_day ? `Checked in · Day ${r.check_in_day.day_number}` : 'Checked in' }
   if (r?.status === 'cancelled') return { key: 'off', label: 'Cancelled' }
   if (isPast.value) return { key: 'past', label: 'Event ended' }
   return { key: 'ok', label: 'Confirmed' }
@@ -172,6 +187,15 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
               <div v-if="registration.phone || registration.telephone"><dt>Phone</dt><dd>{{ registration.phone || registration.telephone }}</dd></div>
             </dl>
 
+            <section v-if="registration.is_multi_day && registration.attendance_days?.length" class="rp-days" aria-label="Attendance each day">
+              <p><AppIcon name="qr-code" :size="16" />Use this same QR code to check in on each day.</p>
+              <ul>
+                <li v-for="day in registration.attendance_days" :key="day.date" :class="`is-${dayStatus(day).tone}`">
+                  <b>Day {{ day.day_number }}</b><span>{{ formatDay(day.date) }}</span><small>{{ dayStatus(day).text }}</small>
+                </li>
+              </ul>
+            </section>
+
             <div class="rp-row rp-actions">
               <RouterLink v-if="registration.event_id" class="rp-btn rp-btn--ghost" :to="`/events/${registration.event_id}#agenda`"><AppIcon name="list" :size="16" />View agenda</RouterLink>
               <RouterLink v-if="registration.can_edit && status.key === 'ok'" class="rp-btn rp-btn--ghost" :to="`/registration/${registration.id}/edit`"><AppIcon name="pen" :size="16" />Edit details</RouterLink>
@@ -180,7 +204,7 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 
           <div class="rp-ticket__stub">
             <p class="rp-stub__label">Personal pass</p>
-            <div v-if="qrValue" class="rp-qr" :class="{ 'is-used': status.key !== 'ok' }"><QRCodeDisplay :value="qrValue" /></div>
+            <div v-if="qrValue" class="rp-qr" :class="{ 'is-used': multiDay ? isPast || status.key === 'off' : status.key !== 'ok' }"><QRCodeDisplay :value="qrValue" /></div>
             <p class="rp-stub__code">{{ code }}</p>
             <p class="rp-stub__hint">Please download your personal QR Code pass for the event day in advance.</p>
             <div v-if="qrValue" class="rp-row rp-stub__actions">
@@ -202,7 +226,8 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
         </section>
         <section v-else-if="status.key === 'in'" class="rp-card rp-done">
           <AppIcon name="check-circle" :size="22" />
-          <p>You checked in on <strong>{{ fmtDay(registration.checked_in_at) }}</strong> at <strong>{{ fmtTime(registration.checked_in_at) }}</strong>. Thanks for coming!</p>
+          <p v-if="multiDay">You’ve checked in on <strong>{{ daysAttended }} of {{ registration.attendance_days.length }} days</strong>, most recently <strong>{{ fmtDay(registration.checked_in_at) }}</strong> at <strong>{{ fmtTime(registration.checked_in_at) }}</strong>.<template v-if="daysAttended < registration.attendance_days.length"> Bring the same QR code on the other days.</template><template v-else> Thanks for coming!</template></p>
+          <p v-else>You checked in on <strong>{{ fmtDay(registration.checked_in_at) }}</strong> at <strong>{{ fmtTime(registration.checked_in_at) }}</strong>. Thanks for coming!</p>
         </section>
       </template>
     </section>
@@ -245,7 +270,8 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 .rp-when { display: flex; align-items: center; gap: 14px; }
 .rp-when > div { display: grid; gap: 2px; min-width: 0; }
 .rp-when strong { color: var(--rp-ink); font-size: 1.08rem; }
-.rp-when > div > span { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--rp-muted); }
+.rp-when > div > span { display: flex; align-items: flex-start; gap: 6px; color: var(--rp-muted); }
+.rp-when > div > span svg { flex: none; margin-top: 3px; }
 .rp-cal { display: grid; width: 58px; height: 62px; flex: none; place-items: center; align-content: center; border-radius: 14px; background: var(--rp-brand); color: #fff; font-size: 1.5rem; font-weight: 700; line-height: 1.05; }
 .rp-cal b { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; opacity: .9; }
 .rp-where { display: flex; align-items: flex-start; gap: 8px; min-width: 0; margin: 0; color: var(--rp-text); font-weight: 500; overflow-wrap: anywhere; }
@@ -256,6 +282,18 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 .rp-facts > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .rp-facts dt { color: var(--rp-muted); font-size: .8rem; font-weight: 600; }
 .rp-facts dd { margin: 0; color: var(--rp-ink); font-weight: 600; overflow-wrap: anywhere; }
+.rp-days { display: grid; gap: 10px; }
+.rp-days p { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--rp-ink); font-weight: 600; font-size: .92rem; }
+.rp-days p svg { color: var(--rp-brand); }
+.rp-days ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rp-days li { display: grid; gap: 1px; padding: 10px 12px; border: 1px solid var(--rp-line); border-radius: 10px; background: var(--rp-soft); }
+.rp-days li b { color: var(--rp-ink); }
+.rp-days li span { color: var(--rp-muted); font-size: .85rem; }
+.rp-days li small { font-weight: 700; font-size: .8rem; }
+.rp-days li.is-in { border-color: #bfe5d6; background: var(--rp-brand-soft); }
+.rp-days li.is-in small { color: var(--rp-brand-dark); }
+.rp-days li.is-wait small { color: #8a5a06; }
+.rp-days li.is-off small { color: #b42318; }
 .rp-code { display: flex; align-items: center; gap: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .rp-icon-btn { display: inline-grid; width: 30px; height: 30px; padding: 0; place-items: center; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--rp-muted); cursor: pointer; }
 .rp-icon-btn:hover { border-color: var(--rp-line); background: var(--rp-soft); color: var(--rp-ink); transform: none; }

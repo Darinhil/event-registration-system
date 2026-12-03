@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Registration extends Model
@@ -23,7 +24,20 @@ class Registration extends Model
     public function user(): BelongsTo { return $this->belongsTo(User::class); }
     public function event(): BelongsTo { return $this->belongsTo(Event::class); }
 
-    public function checkIn(): HasOne { return $this->hasOne(CheckIn::class); }
+    /** One check-in per day of the event. */
+    public function checkIns(): HasMany { return $this->hasMany(CheckIn::class); }
+    /** The latest check-in: whether this person has checked in at all. */
+    public function checkIn(): HasOne { return $this->hasOne(CheckIn::class)->latestOfMany(); }
+
+    /** The check-in for the day check-in is open for now (today while the event is on); once the event is over, the latest. */
+    public function currentCheckIn(): ?CheckIn
+    {
+        $day = $this->event?->checkInDay();
+
+        return $day
+            ? $this->checkIns->first(fn (CheckIn $checkIn) => $checkIn->attendanceDay() === $day)
+            : $this->checkIns->sortByDesc('checked_in_at')->first();
+    }
 
     /** Organisers allow edits per event, until the deadline. An event that is over or cancelled is a closed record. */
     public function isEditable(): bool

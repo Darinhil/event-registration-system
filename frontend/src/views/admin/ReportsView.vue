@@ -7,25 +7,36 @@ import { getEventReportAttendees, getReports } from '../../services/adminService
 import { requestErrorMessage } from '../../utils/apiError'
 import { formatDate } from '../../utils/formatDate'
 import { eventPhase, phaseLabels } from '../../utils/eventStats'
+import { checkInParts, dayLabel } from '../../utils/eventDays'
 
 const route = useRoute()
 const router = useRouter()
 
-/** Write rows as a styled .xlsx: bold header, sized columns, autofilter, frozen header row. */
-const saveXlsx = async (headers, rows, fileName, sheetName, columnWidths) => {
+/**
+ * Write rows as a styled .xlsx: bold header, sized columns, autofilter, frozen header row.
+ * `extraSheets` ([{ name, headers, rows, widths }]) adds more sheets after the first.
+ */
+const saveXlsx = async (headers, rows, fileName, sheetName, columnWidths, extraSheets = []) => {
   const XLSX = await import('xlsx')
-  const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows])
-  worksheet['!cols'] = columnWidths || headers.map(() => ({ wch: 18 }))
-  worksheet['!autofilter'] = { ref: `A1:${XLSX.utils.encode_col(headers.length - 1)}${rows.length + 1}` }
-  worksheet['!freeze'] = { xSplit: 0, ySplit: 1 }
-  headers.forEach((_, columnIndex) => {
-    const cell = worksheet[XLSX.utils.encode_cell({ r: 0, c: columnIndex })]
-    if (cell) cell.s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '0B7F62' } }, alignment: { horizontal: 'center' } }
-  })
   const workbook = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(workbook, worksheet, sheetName)
+  const addSheet = (sheetHeaders, sheetRows, name, widths) => {
+    const worksheet = XLSX.utils.aoa_to_sheet([sheetHeaders, ...sheetRows])
+    worksheet['!cols'] = widths || sheetHeaders.map(() => ({ wch: 18 }))
+    worksheet['!autofilter'] = { ref: `A1:${XLSX.utils.encode_col(sheetHeaders.length - 1)}${sheetRows.length + 1}` }
+    worksheet['!freeze'] = { xSplit: 0, ySplit: 1 }
+    sheetHeaders.forEach((_, columnIndex) => {
+      const cell = worksheet[XLSX.utils.encode_cell({ r: 0, c: columnIndex })]
+      if (cell) cell.s = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '0B7F62' } }, alignment: { horizontal: 'center' } }
+    })
+    XLSX.utils.book_append_sheet(workbook, worksheet, name)
+  }
+  addSheet(headers, rows, sheetName, columnWidths)
+  extraSheets.forEach((sheet) => addSheet(sheet.headers, sheet.rows, sheet.name, sheet.widths))
   XLSX.writeFile(workbook, `${fileName}.xlsx`, { cellStyles: true })
 }
+
+// Absent only once a day is over; before that people may still arrive.
+const dayAbsentLabel = (day) => day.is_past ? Number(day.absent || 0) : 'Day not over'
 
 const excelDate = (value) => (value ? formatDate(value) : '')
 const today = () => new Date().toISOString().slice(0, 10)
@@ -48,6 +59,8 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const attendeeFilter = ref('all')
 const attendeeSearch = ref('')
+// Each day of an event is registered for and attended separately; 'all' shows every day.
+const attendeeDay = ref(typeof route.query.day === 'string' ? route.query.day : 'all')
 const attendeePanel = ref(null)
 let detailRequest = 0
 
@@ -164,9 +177,25 @@ const exportReport = async () => {
       row.no_show ?? 'Not ended',
       hasStarted(row) ? Number(row.attendance_rate || 0) : 'Not started',
     ])
+    // Registration and attendance are daily, so a second sheet has one row per event per day.
+    const dailyRows = filteredReports.value.flatMap((row) => (row.days || []).map((day) => [
+      row.name,
+      day.date,
+      day.day_number ? `Day ${day.day_number}` : '',
+      Number(day.registered || 0),
+      Number(day.present || 0),
+      dayAbsentLabel(day),
+      Number(day.not_yet || 0),
+      Number(day.rate || 0),
+    ]))
     await saveXlsx(headers, rows, `event-reports${hasFilters.value ? '-filtered' : ''}-${today()}`, 'Event Reports', [
       { wch: 5 }, { wch: 36 }, { wch: 20 }, { wch: 20 }, { wch: 30 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 13 }, { wch: 11 }, { wch: 14 }, { wch: 11 }, { wch: 17 },
-    ])
+    ], [{
+      name: 'Daily Attendance',
+      headers: ['Event', 'Date', 'Day', 'Registered', 'Present', 'Absent', 'Not Yet Checked In', 'Attendance Rate %'],
+      rows: dailyRows,
+      widths: [{ wch: 36 }, { wch: 12 }, { wch: 8 }, { wch: 12 }, { wch: 10 }, { wch: 13 }, { wch: 19 }, { wch: 17 }],
+    }])
     flash(`Exported ${rows.length} ${rows.length === 1 ? 'event' : 'events'} to Excel.`)
   } catch {
     exportError.value = 'The Excel file couldn’t be created. Please try again.'
@@ -221,6 +250,7 @@ async function selectEvent(row, { scroll = true } = {}) {
   expandedId.value = null
   attendeeFilter.value = 'all'
   attendeeSearch.value = ''
+  if (String(route.query.event) !== String(row.id)) attendeeDay.value = 'all'
   router.replace({ query: { ...route.query, event: row.id } }).catch(() => {})
   const loadingList = loadAttendees()
   if (scroll) {
@@ -244,12 +274,33 @@ const closeAttendees = () => {
   expandedId.value = null
   attendeeFilter.value = 'all'
   attendeeSearch.value = ''
+  attendeeDay.value = 'all'
   detailLoading.value = false
-  router.replace({ query: { ...route.query, event: undefined } }).catch(() => {})
+  router.replace({ query: { ...route.query, event: undefined, day: undefined } }).catch(() => {})
   nextTick(() => document.querySelector(`[data-report-action="${id}"]`)?.focus())
 }
 
-const summary = computed(() => detail.value?.summary || { total: 0, checked_in: 0, not_checked_in: 0 })
+const reportDays = computed(() => detail.value?.days || [])
+const multiDayReport = computed(() => reportDays.value.length > 1)
+const selectedReportDay = computed(() => reportDays.value.find((day) => day.date === attendeeDay.value) || null)
+// Writes the event too: route.query may not yet show an event selected in the same tick.
+watch(attendeeDay, (day) => { router.replace({ query: { ...route.query, event: selectedEvent.value?.id ?? undefined, day: day !== 'all' ? day : undefined } }).catch(() => {}) })
+// Everyone registers once and is expected every day. A person's status on a day is present,
+// absent once that day is over, or not yet; "All days" shows each day side by side.
+const statusWords = { present: 'Present', absent: 'Absent', not_yet: 'Not yet' }
+const statusClass = { present: 'checked', absent: 'absent', not_yet: 'pending' }
+const combined = computed(() => attendeeDay.value === 'all' && multiDayReport.value)
+// The day shown in the single-day columns: the chosen day, or the event's only day.
+const shownDate = computed(() => attendeeDay.value !== 'all' ? attendeeDay.value : reportDays.value[0]?.date)
+const dayOf = (row, date = shownDate.value) => row.days?.[date] || { status: row.checked_in_at ? 'present' : 'not_yet', checked_in_at: row.checked_in_at, checked_in_by: row.checked_in_by }
+const presentAnyDay = (row) => Object.values(row.days || {}).some((day) => day.status === 'present') || Boolean(row.checked_in_at)
+const isPresent = (row) => combined.value ? presentAnyDay(row) : dayOf(row).status === 'present'
+const dayColumnLabel = (day) => `Day ${day.day_number}`
+
+const summary = computed(() => {
+  const rows = detail.value?.attendees || []
+  return { total: rows.length, checked_in: rows.filter(isPresent).length }
+})
 const expandedId = ref(null)
 const toggleProfile = (row) => { expandedId.value = expandedId.value === row.id ? null : row.id }
 const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'
@@ -261,8 +312,7 @@ const hasProfileData = (row) => profileEntries(row).length > 0 || formEntries(ro
 const attendeeRows = computed(() => {
   const query = attendeeSearch.value.trim().toLowerCase()
   return (detail.value?.attendees || []).filter((row) => {
-    const checked = Boolean(row.checked_in_at)
-    const matchesSegment = attendeeFilter.value === 'all' || (attendeeFilter.value === 'in' ? checked : !checked)
+    const matchesSegment = attendeeFilter.value === 'all' || (attendeeFilter.value === 'in' ? isPresent(row) : !isPresent(row))
     const matchesQuery = !query || `${row.name} ${row.email} ${row.phone} ${row.registration_code}`.toLowerCase().includes(query)
     return matchesSegment && matchesQuery
   })
@@ -270,32 +320,69 @@ const attendeeRows = computed(() => {
 
 const segmentMeta = computed(() => ({
   all: { label: 'all attendees', file: 'all', short: 'All' },
-  in: { label: 'checked-in attendees', file: 'checked-in', short: 'Checked-in' },
+  in: { label: 'present attendees', file: 'present', short: 'Present' },
   out: { label: 'not yet checked in', file: 'not-checked-in', short: 'Not-checked-in' },
 })[attendeeFilter.value])
+// What the Excel button exports: one day, or every day side by side.
+const exportScope = computed(() => combined.value ? 'Combined' : selectedReportDay.value && multiDayReport.value ? dayColumnLabel(selectedReportDay.value) : '')
 
 const exportAttendeesCsv = async () => {
-  const headers = ['No.', 'Name', 'Email', 'Phone', 'Registration Code', 'Registration Status', 'Checked In', 'Checked In At', 'Checked In By']
-  const rows = attendeeRows.value.map((row, index) => [
-    index + 1,
-    row.name,
-    row.email || '',
-    row.phone || '',
-    row.registration_code || '',
-    row.status || '',
-    row.checked_in_at ? 'Yes' : 'No',
-    excelDate(row.checked_in_at),
-    row.checked_in_at ? (row.checked_in_by || 'Self check-in') : '',
-  ])
-  const slug = String(selectedEvent.value?.name || `event-${selectedEvent.value?.id}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  try {
-    await saveXlsx(headers, rows, `${slug}-attendees-${segmentMeta.value.file}-${today()}`, 'Attendees', [
-      { wch: 5 }, { wch: 26 }, { wch: 28 }, { wch: 16 }, { wch: 28 }, { wch: 16 }, { wch: 11 }, { wch: 22 }, { wch: 16 },
+  const people = (row, index) => [index + 1, row.name, row.email || '', row.phone || '', row.registration_code || '']
+  let headers
+  let rows
+  let widths
+  if (combined.value) {
+    headers = ['No.', 'Name', 'Email', 'Phone', 'Registration Code', ...reportDays.value.flatMap((day) => [`${dayColumnLabel(day)} (${day.date}) Status`, `${dayColumnLabel(day)} Check-in Time`]), 'Days Present']
+    rows = attendeeRows.value.map((row, index) => [
+      ...people(row, index),
+      ...reportDays.value.flatMap((day) => [statusWords[dayOf(row, day.date).status], checkInParts(dayOf(row, day.date).checked_in_at).time]),
+      reportDays.value.filter((day) => dayOf(row, day.date).status === 'present').length,
     ])
+    widths = [{ wch: 5 }, { wch: 26 }, { wch: 28 }, { wch: 16 }, { wch: 28 }, ...reportDays.value.flatMap(() => [{ wch: 24 }, { wch: 20 }]), { wch: 13 }]
+  } else {
+    const day = reportDays.value.find((item) => item.date === shownDate.value)
+    headers = ['No.', 'Name', 'Email', 'Phone', 'Registration Code', 'Date', 'Day', 'Status', 'Check-in Date', 'Check-in Time', 'Checked In By']
+    rows = attendeeRows.value.map((row, index) => {
+      const attendance = dayOf(row)
+      return [
+        ...people(row, index),
+        shownDate.value || '',
+        day?.day_number ? dayColumnLabel(day) : '',
+        statusWords[attendance.status],
+        checkInParts(attendance.checked_in_at).date,
+        checkInParts(attendance.checked_in_at).time,
+        attendance.checked_in_at ? (attendance.checked_in_by || 'Self check-in') : '',
+      ]
+    })
+    widths = [{ wch: 5 }, { wch: 26 }, { wch: 28 }, { wch: 16 }, { wch: 28 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 15 }, { wch: 13 }, { wch: 16 }]
+  }
+  const slug = String(selectedEvent.value?.name || `event-${selectedEvent.value?.id}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  const scope = combined.value ? 'combined' : multiDayReport.value && selectedReportDay.value ? `day-${selectedReportDay.value.day_number}-${selectedReportDay.value.date}` : 'attendance'
+  try {
+    await saveXlsx(headers, rows, `${slug}-${scope}-${segmentMeta.value.file}-${today()}`, 'Attendance', widths, multiDayReport.value ? [{
+      name: 'Daily Summary',
+      headers: ['Date', 'Day', 'Registered', 'Present', 'Absent', 'Not Yet Checked In', 'Attendance Rate %'],
+      rows: reportDays.value.map((day) => [day.date, dayColumnLabel(day), day.registered, day.present, day.absent, day.not_yet, day.rate]),
+      widths: [{ wch: 12 }, { wch: 8 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 19 }, { wch: 17 }],
+    }] : [])
     flash(`Exported ${rows.length} ${rows.length === 1 ? 'attendee' : 'attendees'} to Excel.`)
   } catch {
     detailError.value = 'The Excel file couldn’t be created. Please try again.'
   }
+}
+
+/** Print the attendee list as shown (day, segment and search applied), e.g. to save as PDF. */
+const printAttendees = () => {
+  const popup = window.open('', '_blank')
+  if (!popup) { detailError.value = 'Allow pop-ups to print this report.'; return }
+  const dayText = combined.value ? 'All days' : selectedReportDay.value && multiDayReport.value ? dayLabel(selectedReportDay.value, { year: true }) : ''
+  const cell = (attendance) => `${statusWords[attendance.status]}${attendance.checked_in_at ? ` · ${escapeHtml(checkInParts(attendance.checked_in_at).time)}` : ''}`
+  const head = combined.value ? reportDays.value.map((day) => `<th>${escapeHtml(dayLabel(day))}</th>`).join('') : '<th>Status</th><th>Check-in date</th><th>Check-in time</th>'
+  const rows = attendeeRows.value.map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(row.name)}</td>${combined.value
+    ? reportDays.value.map((day) => `<td>${cell(dayOf(row, day.date))}</td>`).join('')
+    : `<td>${statusWords[dayOf(row).status]}</td><td>${escapeHtml(checkInParts(dayOf(row).checked_in_at).date)}</td><td>${escapeHtml(checkInParts(dayOf(row).checked_in_at).time)}</td>`}</tr>`).join('')
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Attendance report</title><style>body{font:14px Arial,sans-serif;color:#152238;padding:24px}h1{font-size:22px;margin:0}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:8px 10px;text-align:left;border:1px solid #dbe3ec}th{background:#f1f5f9}@media print{body{padding:0}tr{break-inside:avoid}}</style></head><body><h1>${escapeHtml(selectedEvent.value?.name)} — attendance</h1><p>${escapeHtml(dayText)}${dayText ? ' · ' : ''}${summary.value.total} registered · ${summary.value.checked_in} present</p><table><thead><tr><th>#</th><th>Participant</th>${head}</tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}<\/script></body></html>`)
+  popup.document.close()
 }
 
 onMounted(loadReports)
@@ -438,23 +525,39 @@ onMounted(loadReports)
           <div>
             <p class="admin-eyebrow">Attendee report</p>
             <h2 id="rp-attendees-title">{{ selectedEvent.name }}</h2>
-            <p v-if="detail && !detailLoading">{{ summary.checked_in }} checked in · {{ summary.not_checked_in }} not yet checked in · {{ summary.total }} total</p>
+            <p v-if="detail && !detailLoading"><template v-if="selectedReportDay && multiDayReport">{{ dayLabel(selectedReportDay, { year: true }) }} · </template><template v-else-if="combined">All days · </template>{{ summary.checked_in }} {{ combined ? 'attended at least one day' : 'present' }} · {{ summary.total }} registered</p>
           </div>
           <div class="reports-tools">
             <label class="reports-search">
               <AppIcon name="search" :size="15" />
               <input v-model="attendeeSearch" type="search" placeholder="Search attendees…" aria-label="Search attendees in this event" title="Search by name, email, phone, or registration code" />
             </label>
-            <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm" :disabled="detailLoading || !attendeeRows.length" :title="`Download ${segmentMeta.label} as Excel`" @click="exportAttendeesCsv"><AppIcon name="download" :size="16" />{{ segmentMeta.short }} Excel</button>
+            <label v-if="multiDayReport" class="reports-day-select">
+              <span class="sr-only">Day</span>
+              <select v-model="attendeeDay" aria-label="Filter attendees by day">
+                <option value="all">All days (combined)</option>
+                <option v-for="day in reportDays" :key="day.date" :value="day.date">{{ dayLabel(day) }}</option>
+              </select>
+            </label>
+            <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm rp-btn--excel" :disabled="detailLoading || !attendeeRows.length" :title="`Export ${exportScope ? `${exportScope.toLowerCase()} ` : ''}attendance to Excel`" :aria-label="`Export ${exportScope ? `${exportScope.toLowerCase()} ` : ''}attendance to Excel`" @click="exportAttendeesCsv"><AppIcon name="file-spreadsheet" :size="18" />Excel</button>
+            <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm" :disabled="detailLoading || !attendeeRows.length" title="Print the list as shown, or save it as PDF" @click="printAttendees"><AppIcon name="file-text" :size="16" />Print</button>
             <button type="button" class="attendee-close" aria-label="Close attendee report" @click="closeAttendees"><AppIcon name="x" :size="18" /></button>
           </div>
         </header>
 
+        <div v-if="multiDayReport && !detailLoading" class="daily-cards" role="group" aria-label="Daily attendance">
+          <button v-for="day in reportDays" :key="day.date" type="button" class="daily-card" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" @click="attendeeDay = attendeeDay === day.date ? 'all' : day.date">
+            <strong>{{ dayLabel(day) }}<small v-if="day.is_today">Today</small></strong>
+            <span><b>{{ day.registered }}</b> registered</span>
+            <span class="is-in"><b>{{ day.present }}</b> present</span>
+            <span v-if="day.is_past" class="is-absent"><b>{{ day.absent }}</b> absent</span>
+            <span v-else><b>{{ day.not_yet }}</b> not yet checked in</span>
+          </button>
+        </div>
+
         <div class="attendee-tabs" role="group" aria-label="Check-in segments">
           <button type="button" :aria-pressed="attendeeFilter === 'all'" :class="{ active: attendeeFilter === 'all' }" @click="attendeeFilter = 'all'">All ({{ summary.total }})</button>
-          <button type="button" :aria-pressed="attendeeFilter === 'in'" :class="{ active: attendeeFilter === 'in' }" @click="attendeeFilter = 'in'">Checked in ({{ summary.checked_in }})</button>
-          <button type="button" :aria-pressed="attendeeFilter === 'out'" :class="{ active: attendeeFilter === 'out' }" @click="attendeeFilter = 'out'">Not checked in ({{ summary.not_checked_in }})</button>
-        </div>
+          <button type="button" :aria-pressed="attendeeFilter === 'in'" :class="{ active: attendeeFilter === 'in' }" @click="attendeeFilter = 'in'">Present ({{ summary.checked_in }})</button>        </div>
 
         <p v-if="detailError" class="inline-error attendee-inline-error" role="alert">{{ detailError }} <button type="button" @click="loadAttendees">Retry</button></p>
 
@@ -467,9 +570,12 @@ onMounted(loadReports)
                 <th scope="col">Attendee</th>
                 <th scope="col">Contact</th>
                 <th scope="col">Code</th>
-                <th scope="col">Check-in</th>
-                <th scope="col">Checked in at</th>
-                <th scope="col">By</th>
+                <template v-if="combined"><th v-for="day in reportDays" :key="day.date" scope="col">{{ dayLabel(day) }}</th></template>
+                <template v-else>
+                  <th scope="col">Status</th>
+                  <th scope="col">Checked in at</th>
+                  <th scope="col">By</th>
+                </template>
                 <th scope="col"><span class="sr-only">Details</span></th>
               </tr>
             </thead>
@@ -484,22 +590,28 @@ onMounted(loadReports)
                   </td>
                   <td>{{ row.email || '—' }}<small v-if="row.phone">{{ row.phone }}</small></td>
                   <td>{{ row.registration_code || row.id }}</td>
-                  <td>
-                    <span class="checkin-pill" :class="row.checked_in_at ? 'checked' : 'pending'">{{ row.checked_in_at ? 'Checked in' : 'Not yet' }}</span>
-                  </td>
-                  <td>{{ row.checked_in_at ? formatDate(row.checked_in_at) : '—' }}</td>
-                  <td>{{ row.checked_in_at ? (row.checked_in_by || 'Self check-in') : '—' }}</td>
+                  <template v-if="combined">
+                    <td v-for="day in reportDays" :key="day.date">
+                      <span class="checkin-pill" :class="statusClass[dayOf(row, day.date).status]">{{ statusWords[dayOf(row, day.date).status] }}</span>
+                      <small v-if="dayOf(row, day.date).checked_in_at">{{ checkInParts(dayOf(row, day.date).checked_in_at).time }}</small>
+                    </td>
+                  </template>
+                  <template v-else>
+                    <td><span class="checkin-pill" :class="statusClass[dayOf(row).status]">{{ statusWords[dayOf(row).status] }}</span></td>
+                    <td>{{ dayOf(row).checked_in_at ? formatDate(dayOf(row).checked_in_at) : '—' }}</td>
+                    <td>{{ dayOf(row).checked_in_at ? (dayOf(row).checked_in_by || 'Self check-in') : '—' }}</td>
+                  </template>
                   <td class="attendee-expand-cell"><button type="button" class="attendee-expand-btn" :aria-expanded="expandedId === row.id" :aria-label="`${expandedId === row.id ? 'Hide' : 'Show'} details for ${row.name || 'attendee'}`" @click.stop="toggleProfile(row)"><AppIcon :name="expandedId === row.id ? 'chevron-down' : 'chevron-right'" :size="16" /></button></td>
                 </tr>
                 <tr v-if="expandedId === row.id" class="attendee-profile-row">
-                  <td colspan="7">
+                  <td :colspan="combined ? 4 + reportDays.length : 7">
                     <div class="attendee-profile">
                       <aside class="profile-id-card">
                         <span class="profile-avatar-lg" :style="{ '--avatar-hue': avatarHue(row.name) }">{{ initials(row.name) }}</span>
                         <div>
                           <strong>{{ row.name || 'Unnamed attendee' }}</strong>
                           <small>{{ row.registration_code || `#${row.id}` }}</small>
-                          <span class="checkin-pill" :class="row.checked_in_at ? 'checked' : 'pending'">{{ row.checked_in_at ? 'Checked in' : 'Not yet' }}</span>
+                          <span v-for="day in (multiDayReport ? reportDays : reportDays.slice(0, 1))" :key="day.date" class="checkin-pill" :class="statusClass[dayOf(row, day.date).status]">{{ multiDayReport ? `${dayColumnLabel(day)}: ` : '' }}{{ statusWords[dayOf(row, day.date).status] }}</span>
                         </div>
                       </aside>
                       <div class="profile-details">
@@ -548,6 +660,9 @@ onMounted(loadReports)
 <style scoped>
 .reports-page { display: grid; gap: 18px; max-width: 1280px; }
 .rp-export-actions { display: flex; align-items: center; gap: 10px; }
+/* Excel export: spreadsheet-green icon beside the label. */
+.rp-btn--excel svg { color: #107c41; }
+.rp-btn--excel:not(:disabled):hover { border-color: #107c41; background: #eef7f1; }
 .reports-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin: 30px 0 4px; }
 .reports-heading p:not(.admin-eyebrow) { margin: 6px 0 0; color: #7890a8; font-size: .8rem; }
 .reports-heading button { margin: 0; white-space: nowrap; }
@@ -588,6 +703,16 @@ onMounted(loadReports)
 .reports-rate-track span.low { background: #db5360; }
 .reports-rate b { color: #16345f; font-size: .72rem; }
 .attendee-tabs { display: flex; gap: 8px; margin: 4px 22px 14px; }
+.daily-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 4px 22px 14px; }
+.daily-card { display: grid; gap: 3px; margin: 0; padding: 12px 14px; border: 1px solid #dce8f4; border-radius: 10px; background: #fff; color: #526e97; font-size: .8rem; text-align: left; cursor: pointer; }
+.daily-card strong { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; color: #0f1c2e; font-size: .88rem; }
+.daily-card strong small { padding: 2px 8px; border-radius: 999px; background: #e3f6ee; color: #08704f; font-size: .68rem; }
+.daily-card b { color: #0f1c2e; }
+.daily-card .is-in b { color: #08704f; }
+.daily-card .is-absent b { color: #b42318; }
+.daily-card:hover { border-color: #a6dccb; }
+.daily-card.active { border-color: #0b7f62; background: #ecf8f4; }
+.reports-day-select select { height: 38px; margin: 0; padding: 0 30px 0 12px; border: 1px solid #d2dfeb; border-radius: 8px; background: #fff; color: #16345f; font-size: .86rem; font-weight: 600; }
 .attendee-tabs button { margin: 0; padding: 8px 14px; border: 1px solid #dce8f4; border-radius: 999px; background: #fff; color: #526e97; font-size: .68rem; font-weight: 600; }
 .attendee-tabs button.active { border-color: #0b7f62; background: #ecf8f4; color: #0b7f62; }
 .attendee-inline-error { margin: 0 22px 14px; }
@@ -633,5 +758,6 @@ onMounted(loadReports)
 .checkin-pill { font-size: .76rem; }
 .checkin-pill.pending { color: #8a5a06; background: #fff4dc; }
 .checkin-pill.checked { color: #08704f; background: #e3f6ee; }
+.checkin-pill.absent { color: #b42318; background: #fdecea; }
 .attendee-close { min-width: 38px; justify-content: center; }
 </style>
