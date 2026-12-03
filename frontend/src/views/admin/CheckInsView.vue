@@ -8,6 +8,7 @@ import QRCodeDisplay from '../../components/QRCodeDisplay.vue'
 import { useCheckInStore } from '../../stores/checkIn'
 import { getAdminEvents, getEventCheckInSummary, regenerateEventCheckInQr } from '../../services/adminService'
 import { eventPhase, percentOf, phaseLabels, toCsv } from '../../utils/eventStats'
+import { checkInParts, dayLabel } from '../../utils/eventDays'
 
 const route = useRoute()
 const router = useRouter()
@@ -26,6 +27,12 @@ let deskRequest = 0
 const selectedEvent = computed(() => events.value.find((event) => String(event.id) === String(selectedEventId.value)) || null)
 const phase = computed(() => selectedEvent.value ? eventPhase(selectedEvent.value) : 'unscheduled')
 const summary = computed(() => desk.value?.summary || null)
+// People register once and check in once per day with the same QR code. The desk shows one day
+// at a time (today while the event is on); '' lets the server choose, 'all' shows every day.
+const deskDate = ref('')
+const deskDays = computed(() => desk.value?.days || [])
+const multiDay = computed(() => deskDays.value.length > 1)
+const deskDay = computed(() => deskDays.value.find((day) => day.date === desk.value?.date) || null)
 const registeredCount = computed(() => Number(summary.value?.expected || 0))
 const checkedInCount = computed(() => Number(summary.value?.checked_in || 0))
 const remainingCount = computed(() => Number(summary.value?.remaining ?? Math.max(registeredCount.value - checkedInCount.value, 0)))
@@ -62,8 +69,11 @@ const loadDesk = async ({ silent = false } = {}) => {
   if (!silent) { deskLoading.value = true; desk.value = null }
   deskError.value = ''
   try {
-    const { data } = await getEventCheckInSummary(eventId)
-    if (ticket === deskRequest) desk.value = data.data || null
+    const { data } = await getEventCheckInSummary(eventId, deskDate.value ? { date: deskDate.value } : {})
+    if (ticket === deskRequest) {
+      desk.value = data.data || null
+      if (!deskDate.value) deskDate.value = desk.value?.date || 'all'
+    }
   } catch {
     if (ticket === deskRequest) deskError.value = 'We couldn’t load attendance for this event.'
   } finally {
@@ -76,9 +86,12 @@ watch(selectedEventId, (id, previous) => {
   if (previous) resetLookup({ keepMode: true })
   showAllRecent.value = false
   regenConfirm.value = false
+  deskDate.value = ''
   if (String(route.query.event) !== String(id)) router.replace({ query: { ...route.query, event: id } }).catch(() => {})
   loadDesk()
 })
+
+const changeDay = () => { resetLookup({ keepMode: true }); showAllRecent.value = false; loadDesk() }
 
 // ----- Step 2: find attendee -----
 const modes = [
@@ -228,6 +241,7 @@ const state = computed(() => {
   if (!attendee.value) return ''
   if (wrongEvent.value) return 'wrong-event'
   if (attendee.value.checked_in_at) return 'checked-in'
+  if (attendee.value.check_in_closed_reason) return 'closed'
   if (ineligibleReason.value) return 'ineligible'
   return 'ready'
 })
@@ -264,7 +278,10 @@ const confirmCheckIn = async () => {
     const result = await store.submit(credential, undefined, photoConsent.value)
     // Only now — after the server accepted it — show the attendee as checked in.
     const at = result?.check_in?.checked_in_at || new Date().toISOString()
-    attendee.value = { ...item, checked_in_at: at, status: 'checked_in', photo_consent: photoConsent.value }
+    // Mark today's day as attended too; the other days keep their own check-ins.
+    const day = result?.check_in?.attendance_date || item.check_in_day?.date
+    const attendanceDays = (item.attendance_days || []).map((entry) => (entry.date === day ? { ...entry, checked_in_at: at } : entry))
+    attendee.value = { ...item, checked_in_at: at, attendance_days: attendanceDays, status: 'checked_in', photo_consent: photoConsent.value }
     success.value = { name: item.full_name || 'Attendee', at }
     confirming.value = false
     searchQuery.value = ''
@@ -365,13 +382,13 @@ const regenerate = async () => {
 
 // ----- Log export -----
 const exportLog = () => {
-  const header = ['Attendee', 'Registration code', 'Email', 'Phone', 'Photo/Media', 'Checked in at', 'Checked in by']
-  const rows = recentCheckIns.value.map((item) => [item.name, item.registration_code, item.email, item.phone, item.photo_consent ? 'Yes' : 'No', item.checked_in_at ? new Date(item.checked_in_at).toLocaleString() : '', item.checked_in_by])
+  const header = ['Attendee', 'Registration code', 'Day', 'Email', 'Phone', 'Photo/Media', 'Check-in date', 'Check-in time', 'Checked in by']
+  const rows = recentCheckIns.value.map((item) => [item.name, item.registration_code, item.day_number ? `Day ${item.day_number} (${item.attendance_date})` : item.attendance_date || '', item.email, item.phone, item.photo_consent ? 'Yes' : 'No', checkInParts(item.checked_in_at).date, checkInParts(item.checked_in_at).time, item.checked_in_by])
   const blob = new Blob(['﻿' + toCsv(header, rows)], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `${fileSafe(selectedEvent.value?.name)}-check-ins-${new Date().toISOString().slice(0, 10)}.csv`
+  link.download = `${fileSafe(selectedEvent.value?.name)}-check-ins-${multiDay.value && deskDate.value !== 'all' ? deskDate.value : new Date().toISOString().slice(0, 10)}.csv`
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
@@ -433,6 +450,16 @@ onBeforeUnmount(() => { cameraOn.value = false })
             <span class="ck-badge" :class="`ck-badge--${phase}`">{{ phaseLabels[phase] }}</span>
             <span class="ck-meta"><AppIcon name="calendar" :size="15" />{{ scheduleLabel(selectedEvent) }}</span>
             <span class="ck-meta"><AppIcon name="pin" :size="15" />{{ selectedEvent.location || 'Location to be announced' }}</span>
+          </div>
+          <div v-if="selectedEvent && multiDay" class="ck-day">
+            <label for="ck-day-select" class="ck-label">Day</label>
+            <div class="ck-select">
+              <select id="ck-day-select" v-model="deskDate" :disabled="deskLoading" @change="changeDay">
+                <option v-for="day in deskDays" :key="day.date" :value="day.date">{{ dayLabel(day) }}{{ day.is_today ? ' (today)' : '' }} · {{ day.present }}/{{ day.registered }} present</option>
+                <option value="all">All days</option>
+              </select>
+              <AppIcon name="chevron-down" :size="18" />
+            </div>
           </div>
           <p v-else-if="!eventsLoading && !events.length" class="ck-muted">Create an event first — <RouterLink to="/admin/events/new">new event</RouterLink>.</p>
         </div>
@@ -552,6 +579,8 @@ onBeforeUnmount(() => { cameraOn.value = false })
 
               <dl class="ck-facts">
                 <div><dt>Event</dt><dd>{{ attendee.event_name || otherEvent?.name || selectedEvent?.name }}</dd></div>
+                <div v-if="attendee.is_multi_day && attendee.check_in_day"><dt>Checking in for</dt><dd>{{ dayLabel(attendee.check_in_day, { year: true }) }}</dd></div>
+                <div v-if="attendee.is_multi_day"><dt>Attendance</dt><dd>{{ attendee.attendance_days.map((day) => `Day ${day.day_number}: ${day.checked_in_at ? `✓ ${shortTime(day.checked_in_at)}` : '—'}`).join(' · ') }}</dd></div>
                 <div v-for="[label, value] in details" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
               </dl>
               <details v-if="answers.length" class="ck-answers">
@@ -586,8 +615,12 @@ onBeforeUnmount(() => { cameraOn.value = false })
                   </div>
                 </template>
                 <template v-else-if="state === 'checked-in'">
-                  <p v-if="!success" class="ck-alert ck-alert--ok"><AppIcon name="check-circle" :size="18" /><span>Already checked in {{ shortTime(attendee.checked_in_at) }}. No need to check in again.</span></p>
+                  <p v-if="!success" class="ck-alert ck-alert--ok"><AppIcon name="check-circle" :size="18" /><span>Already checked in{{ attendee.is_multi_day && attendee.check_in_day ? ` for Day ${attendee.check_in_day.day_number}` : '' }} at {{ shortTime(attendee.checked_in_at) }}. No need to check in again.</span></p>
                   <button ref="nextButton" type="button" class="ck-btn ck-btn--primary ck-btn--lg ck-btn--block" @click="nextAttendee"><AppIcon :name="mode === 'scan' ? 'scan' : 'arrow-right'" :size="18" />{{ mode === 'scan' ? 'Scan next attendee' : 'Next attendee' }}</button>
+                </template>
+                <template v-else-if="state === 'closed'">
+                  <p class="ck-alert ck-alert--error"><AppIcon name="alert-circle" :size="18" /><span>{{ attendee.check_in_closed_reason }}</span></p>
+                  <button type="button" class="ck-btn ck-btn--primary ck-btn--lg ck-btn--block" @click="nextAttendee">Next attendee</button>
                 </template>
                 <template v-else-if="state === 'wrong-event'">
                   <p class="ck-alert ck-alert--error"><AppIcon name="alert-circle" :size="18" /><span>This pass is for <b>{{ attendee.event_name || 'another event' }}</b>, not {{ selectedEvent?.name }}. They can’t be checked in here.</span></p>

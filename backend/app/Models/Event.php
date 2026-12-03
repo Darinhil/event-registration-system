@@ -46,6 +46,72 @@ class Event extends Model
         return $end ? Carbon::parse($end, config('app.business_timezone'))->endOfDay() : null;
     }
 
+    /** Today's date at the organisation, the key daily registrations and check-ins are filed under. */
+    public static function today(): string
+    {
+        return now(config('app.business_timezone'))->toDateString();
+    }
+
+    /**
+     * The calendar days (Y-m-d, at the organisation) the event runs on. People register for and
+     * check in to each day separately. Anything shorter than 24 hours is one day, so an evening
+     * that runs past midnight is not a two-day event, and an end at exactly midnight adds no day.
+     */
+    public function days(): array
+    {
+        if (! $this->starts_at) return [];
+        $timezone = config('app.business_timezone');
+        $first = $this->starts_at->copy()->setTimezone($timezone)->startOfDay();
+        $last = $this->ends_at && $this->starts_at->diffInHours($this->ends_at) >= 24
+            ? $this->ends_at->copy()->setTimezone($timezone)->subSecond()->startOfDay()
+            : $first;
+        $days = [];
+        // Capped so a mistyped end date can't produce thousands of days.
+        for ($day = $first->copy(); $day->lte($last) && count($days) < 366; $day->addDay()) {
+            $days[] = $day->toDateString();
+        }
+
+        return $days;
+    }
+
+    public function isMultiDay(): bool
+    {
+        return count($this->days()) > 1;
+    }
+
+    /** "Day 2 (Tue, Dec 2, 2026)" for multi-day events, the plain date otherwise. */
+    public function dayLabel(string $date): string
+    {
+        $formatted = Carbon::parse($date)->format('D, M j, Y');
+        $index = array_search($date, $this->days(), true);
+
+        return $this->isMultiDay() && $index !== false ? 'Day '.($index + 1)." ({$formatted})" : $formatted;
+    }
+
+    /** 1 for the event's first day, 2 for the second..., or null for a date outside the event. */
+    public function dayNumber(string $date): ?int
+    {
+        $index = array_search($date, $this->days(), true);
+
+        return $index === false ? null : $index + 1;
+    }
+
+    /**
+     * The day a check-in made now counts for. People register once and check in once per day:
+     * today while the event is on. Before it starts, an early check-in counts for Day 1, as
+     * check-in always allowed; once the event is over there is no day left to check in for.
+     */
+    public function checkInDay(): ?string
+    {
+        $days = $this->days();
+        if ($days === []) return null;
+        $today = static::today();
+        if (in_array($today, $days, true)) return $today;
+        if ($today < $days[0]) return $days[0];
+        // An event shorter than a day that runs on past midnight is still on its (only) day.
+        return $this->ends_at?->isFuture() ? end($days) : null;
+    }
+
     /** The form builder can set a limit below the event's capacity. */
     public function registrationLimit(): int
     {

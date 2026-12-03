@@ -331,7 +331,9 @@ const loadWorkspace = async () => {
   loading.value = true
   eventsError.value = ''
   try {
-    const { data } = await api.get('/admin/events', { timeout: 8000 })
+    // The app-wide timeout: on a single-threaded dev server this request waits behind the
+    // page's other requests, and a shorter limit failed while the server was simply busy.
+    const { data } = await api.get('/admin/events')
     const list = data.data ?? data
     if (!Array.isArray(list)) throw new Error('The events response was not a list.')
     events.value = list.map(normalizeEvent)

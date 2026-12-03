@@ -17,7 +17,7 @@ class UserController extends Controller
         // The event delete flow removes these rows, while this constraint also
         // protects users from seeing legacy orphaned registrations.
         $user = $request->user()->load([
-            'registrations' => fn ($query) => $query->whereHas('event')->with('checkIn', 'event'),
+            'registrations' => fn ($query) => $query->whereHas('event')->with('checkIns', 'event'),
         ]);
         $fields = $user->registrations->isNotEmpty()
             ? \App\Models\FormField::whereIn('event_id', $user->registrations->pluck('event_id'))->orderBy('sort_order')->get()

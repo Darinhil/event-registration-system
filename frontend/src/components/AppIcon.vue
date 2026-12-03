@@ -121,6 +121,9 @@ defineProps({
     <template v-else-if="name === 'graduation'">
       <path d="M21.4 10.9a1 1 0 0 0 0-1.8L12.8 5.2a2 2 0 0 0-1.7 0L2.6 9.1a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.7 0Z" /><path d="M22 10v6M6 12.5V16a6 3 0 0 0 12 0v-3.5" />
     </template>
+    <template v-else-if="name === 'file-spreadsheet'">
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><rect x="7.5" y="11" width="9" height="7" rx=".5" /><path d="M7.5 14.5h9M12 11v7" />
+    </template>
     <template v-else-if="name === 'file-text'">
       <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8" />
     </template>

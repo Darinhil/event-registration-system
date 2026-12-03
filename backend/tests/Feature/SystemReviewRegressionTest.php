@@ -55,7 +55,7 @@ class SystemReviewRegressionTest extends TestCase
         // Another desk inserts the check-in after this request's exists() check has passed.
         CheckIn::creating(function (CheckIn $checkIn) use ($registration, $admin): void {
             if ($checkIn->registration_id === $registration->id && ! CheckIn::where('registration_id', $registration->id)->exists()) {
-                \Illuminate\Support\Facades\DB::table('check_ins')->insert(['registration_id' => $registration->id, 'checked_in_by' => $admin->id, 'checked_in_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
+                \Illuminate\Support\Facades\DB::table('check_ins')->insert(['registration_id' => $registration->id, 'attendance_date' => $checkIn->attendance_date, 'checked_in_by' => $admin->id, 'checked_in_at' => now(), 'created_at' => now(), 'updated_at' => now()]);
             }
         });
 
