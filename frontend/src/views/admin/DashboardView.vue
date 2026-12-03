@@ -10,12 +10,13 @@ import { getMyTraining } from '../../services/trainingService'
 import { getMyContracts } from '../../services/contractService'
 import { getMyRequests, getPersonnelProfile } from '../../services/staffRequestService'
 import { getTimesheet } from '../../services/timesheetService'
+import { formatDay } from '../../utils/eventDays'
 
 const auth = useAuthStore()
 const loading = ref(true)
 const loaded = ref(false)
 const error = ref('')
-const stats = ref({ users: 0, registrations: 0, check_ins: 0 })
+const stats = ref({ users: 0, registrations: 0, check_ins: 0, today: null, daily: [] })
 const events = ref([])
 const reports = ref([])
 
@@ -80,6 +81,9 @@ const statCards = computed(() => [
   { key: 'registrations', label: 'Registrations', value: stats.value.registrations, tone: 'amber', note: `Across ${number(events.value.length)} ${events.value.length === 1 ? 'event' : 'events'}`, to: '/admin/reports', icon: 'user-plus' },
   { key: 'check_ins', label: 'Checked In', value: stats.value.check_ins, tone: 'purple', note: `${checkInRate.value}% of registrations`, to: '/admin/check-ins', icon: 'user-check' },
 ])
+
+// People register once and check in once per day: attendance per event day (Day 1, Day 2...), latest first.
+const dailyRows = computed(() => [...(stats.value.daily || [])].reverse())
 
 // Reports are already ordered by start date (newest first) by the API.
 const performanceRows = computed(() => reports.value.slice(0, 6).map((report) => {
@@ -272,6 +276,32 @@ onMounted(() => { if (auth.canManageEvents) loadDashboard(); else { loading.valu
               <AppIcon name="chevron-right" :size="18" class="reference-actions__chevron" />
             </RouterLink>
           </nav>
+        </article>
+
+        <article class="reference-card reference-daily">
+          <header>
+            <div><h2>Daily Attendance</h2><p>Registered once, checked in each day<template v-if="stats.today?.registered"> · Today: {{ number(stats.today.present) }} of {{ number(stats.today.registered) }} present</template></p></div>
+            <RouterLink to="/admin/reports">Daily reports<AppIcon name="chevron-right" :size="16" /></RouterLink>
+          </header>
+          <div v-if="dailyRows.length" class="reference-table-wrap">
+            <table class="reference-table">
+              <thead><tr><th scope="col">Event day</th><th scope="col" class="num">Registered</th><th scope="col" class="num">Present</th><th scope="col" class="num">Absent</th><th scope="col" class="num">Not yet</th><th scope="col" class="col-rate">Attendance</th></tr></thead>
+              <tbody>
+                <tr v-for="day in dailyRows" :key="`${day.event_id}-${day.date}`">
+                  <td><RouterLink :to="{ path: '/admin/reports', query: { event: day.event_id, day: day.date } }" class="reference-daily__event"><strong>{{ day.event_name }}</strong><small>{{ day.day_number ? `Day ${day.day_number} · ` : '' }}{{ formatDay(day.date, { year: true }) }}<em v-if="day.is_today" class="rd-badge rd-badge--ongoing">Today</em></small></RouterLink></td>
+                  <td class="num">{{ number(day.registered) }}</td>
+                  <td class="num">{{ number(day.present) }}</td>
+                  <td class="num">{{ day.is_past ? number(day.absent) : '—' }}</td>
+                  <td class="num">{{ day.is_past ? '—' : number(day.not_yet) }}</td>
+                  <td class="col-rate"><span class="reference-meter" role="img" :aria-label="`${day.rate}% attendance`"><span><i :style="{ width: `${Math.min(day.rate, 100)}%` }"></i></span><b>{{ day.rate }}%</b></span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="reference-empty">
+            <span class="reference-empty__icon"><AppIcon name="calendar-check" :size="22" /></span>
+            <p>Daily attendance appears once people register.</p>
+          </div>
         </article>
 
         <article class="reference-card reference-performance">

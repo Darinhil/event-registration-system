@@ -19,7 +19,7 @@ class RegistrationController extends Controller
     {
         $this->authorizeView($request, $registration);
 
-        $registration->load('checkIn', 'event');
+        $registration->load('checkIns', 'event');
         $registration->append_form_values();
 
         return new RegistrationResource($registration);
@@ -35,7 +35,7 @@ class RegistrationController extends Controller
         if ((int) $request->validated()['event_id'] !== (int) $registration->event_id) {
             abort(403, 'This registration does not belong to that event.');
         }
-        return new RegistrationResource($this->registrations->update($registration, $request->validated())->load('checkIn', 'event'));
+        return new RegistrationResource($this->registrations->update($registration, $request->validated())->load('checkIns', 'event'));
     }
     public function destroy(Request $request, Registration $registration): JsonResponse
     {

@@ -261,6 +261,7 @@ div.qr-scanner-area:has(> button.scanner-start) { min-height: 0; padding: 0; bor
 .my-card__meta .my-card__where { align-items: flex-start; max-width: 100%; overflow-wrap: anywhere; }
 .my-card__where > svg { flex: none; margin-top: 3px; }
 .my-card__ref { margin: 0; color: #6f8295; font-size: .82rem; }
+.my-card__days { display: flex; align-items: center; gap: 6px; margin: 0; color: #08704f; font-size: .84rem; font-weight: 600; white-space: pre-wrap; }
 .my-card__ref code { padding: 1px 6px; border-radius: 5px; background: #f3f6f8; color: #33475c; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8rem; }
 .my-card__actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .my-confirm { color: #b42318; font-size: .86rem; font-weight: 700; }

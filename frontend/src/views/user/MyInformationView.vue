@@ -32,13 +32,13 @@ const registrations = computed(() => auth.user?.registrations || [])
 const now = Date.now()
 const upcoming = computed(() => registrations.value.filter((r) => endOf(r).getTime() >= now).sort((a, b) => startOf(a) - startOf(b)))
 const past = computed(() => registrations.value.filter((r) => endOf(r).getTime() < now).sort((a, b) => startOf(b) - startOf(a)))
-const attended = computed(() => registrations.value.filter((r) => r.checked_in_at || String(r.status).toLowerCase() === 'checked_in').length)
+const attended = computed(() => registrations.value.filter((r) => r.checked_in_at || String(r.status).toLowerCase() === 'checked_in' || (r.attendance_days || []).some((day) => day.checked_in_at)).length)
 const tab = ref('upcoming')
 const visible = computed(() => (tab.value === 'upcoming' ? upcoming.value : past.value))
 
 const statusOf = (registration) => {
   const status = String(registration.status || '').toLowerCase()
-  if (registration.checked_in_at || status === 'checked_in') return { label: 'Checked in', tone: 'in', icon: 'check-circle' }
+  if (registration.checked_in_at || (!registration.is_multi_day && status === 'checked_in')) return { label: registration.is_multi_day && registration.check_in_day ? `Checked in · Day ${registration.check_in_day.day_number}` : 'Checked in', tone: 'in', icon: 'check-circle' }
   if (status === 'cancelled') return { label: 'Cancelled', tone: 'off', icon: 'x' }
   if (endOf(registration).getTime() < now) return { label: 'Not attended', tone: 'off', icon: 'info' }
   return { label: 'Confirmed', tone: 'ok', icon: 'check' }
@@ -47,7 +47,15 @@ const dateTile = (registration) => {
   const date = startOf(registration)
   return Number.isNaN(date.getTime()) || !date.getTime() ? null : { month: date.toLocaleDateString(undefined, { month: 'short' }), day: date.getDate() }
 }
+// A multi-day event shows its date range, and which days have been attended.
+const shortDay = (date) => date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+const attendanceLine = (registration) => (registration.attendance_days || [])
+  .map((day) => `Day ${day.day_number} ${day.checked_in_at ? '✓' : '–'}`).join('  ·  ')
 const whenLabel = (registration) => {
+  if (registration.is_multi_day && registration.event_ends_at) {
+    const end = new Date(registration.event_ends_at)
+    return `${shortDay(startOf(registration))} – ${shortDay(end)}, ${end.getFullYear()}`
+  }
   const start = startOf(registration)
   if (!start.getTime()) return 'Date to be confirmed'
   const day = start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
@@ -142,6 +150,7 @@ const cancelRegistration = async (registration) => {
                   <span><AppIcon name="clock" :size="14" />{{ whenLabel(registration) }}</span>
                   <span v-if="registration.event_current_location || registration.event_location" class="my-card__where"><AppIcon name="pin" :size="14" /><LocationLink :location="registration.event_current_location || registration.event_location" /></span>
                 </p>
+                <p v-if="registration.is_multi_day && registration.attendance_days?.length" class="my-card__days"><AppIcon name="calendar-check" :size="14" />Attendance: {{ attendanceLine(registration) }}</p>
                 <p class="my-card__ref">Registration ID <code>{{ registration.registration_code || registration.id }}</code><template v-if="tab === 'upcoming' && registration.can_edit && registration.registration_deadline"> · You can edit until {{ deadlineLabel(registration.registration_deadline) }}</template></p>
               </div>
 

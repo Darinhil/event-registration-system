@@ -26,7 +26,7 @@ class CheckInService
         $registrationCode = is_array($payload) ? ($payload['registration_code'] ?? null) : $credential;
 
         $registration = ($token || $registrationCode) ? Registration::query()
-            ->with(['checkIn', 'event'])
+            ->with(['checkIns', 'event'])
             ->when($token, fn ($query) => $query->where('qr_token', $token))
             ->when(! $token, fn ($query) => $query->where('registration_code', $registrationCode))
             ->first() : null;
@@ -44,6 +44,9 @@ class CheckInService
      * Staff check people in from the desk. Attendees checking themselves in must
      * also present the event's entrance token, which only the QR poster at the
      * venue carries — so self check-in proves they are actually there.
+     *
+     * People register once and use the same pass every day: each check-in is filed under the
+     * event day it is for (today while the event is on), once per day.
      */
     public function checkIn(string $credential, User $user, ?string $entranceToken = null, ?bool $photoConsent = null): CheckIn
     {
@@ -54,13 +57,18 @@ class CheckInService
         if (! $atDesk && ($venueToken === '' || ! is_string($entranceToken) || ! hash_equals($venueToken, $entranceToken))) {
             throw ValidationException::withMessages(['entrance_token' => 'Scan the check-in QR code at the event entrance to check in.']);
         }
-        $alreadyIn = fn () => ValidationException::withMessages(['credential' => 'This registration is already checked in.']);
-        if ($registration->checkIn()->exists()) { throw $alreadyIn(); }
+        $event = $registration->event;
+        $day = $event?->checkInDay();
+        if (! $day) { throw ValidationException::withMessages(['credential' => 'This event has ended, so check-in is closed.']); }
+        $alreadyIn = fn () => ValidationException::withMessages(['credential' => $event->isMultiDay()
+            ? 'This registration is already checked in for '.$event->dayLabel($day).'.'
+            : 'This registration is already checked in.']);
+        if ($registration->checkIns()->where('attendance_date', $day)->exists()) { throw $alreadyIn(); }
 
-        // Two desks can scan the same pass at once; the unique index decides who wins.
+        // Two desks can scan the same pass at once; the unique index (one per registration per day) decides who wins.
         try {
-            return DB::transaction(function () use ($registration, $user, $photoConsent): CheckIn {
-                $checkIn = $registration->checkIn()->create(['checked_in_at' => now(), 'checked_in_by' => $user->id]);
+            return DB::transaction(function () use ($registration, $user, $photoConsent, $day): CheckIn {
+                $checkIn = $registration->checkIns()->create(['attendance_date' => $day, 'checked_in_at' => now(), 'checked_in_by' => $user->id]);
                 $registration->update([
                     'status' => 'checked_in',
                     ...($photoConsent === null ? [] : ['photo_consent' => $photoConsent]),
