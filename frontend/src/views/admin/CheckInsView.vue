@@ -91,7 +91,6 @@ watch(selectedEventId, (id, previous) => {
   loadDesk()
 })
 
-const changeDay = () => { resetLookup({ keepMode: true }); showAllRecent.value = false; loadDesk() }
 
 // ----- Step 2: find attendee -----
 const modes = [
@@ -450,16 +449,6 @@ onBeforeUnmount(() => { cameraOn.value = false })
             <span class="ck-badge" :class="`ck-badge--${phase}`">{{ phaseLabels[phase] }}</span>
             <span class="ck-meta"><AppIcon name="calendar" :size="15" />{{ scheduleLabel(selectedEvent) }}</span>
             <span class="ck-meta"><AppIcon name="pin" :size="15" />{{ selectedEvent.location || 'Location to be announced' }}</span>
-          </div>
-          <div v-if="selectedEvent && multiDay" class="ck-day">
-            <label for="ck-day-select" class="ck-label">Day</label>
-            <div class="ck-select">
-              <select id="ck-day-select" v-model="deskDate" :disabled="deskLoading" @change="changeDay">
-                <option v-for="day in deskDays" :key="day.date" :value="day.date">{{ dayLabel(day) }}{{ day.is_today ? ' (today)' : '' }} · {{ day.present }}/{{ day.registered }} present</option>
-                <option value="all">All days</option>
-              </select>
-              <AppIcon name="chevron-down" :size="18" />
-            </div>
           </div>
           <p v-else-if="!eventsLoading && !events.length" class="ck-muted">Create an event first — <RouterLink to="/admin/events/new">new event</RouterLink>.</p>
         </div>
