@@ -322,7 +322,22 @@ const demographicValue = (row, keys) => {
     const answer = Object.entries(row.form_answers || {}).find(([name, value]) => normalize(name).includes(key) && value !== null && value !== '')?.[1]
     if (answer !== undefined) return String(answer).trim()
     const profile = Object.entries(row.profile || {}).find(([name, value]) => normalize(name) === key && value !== null && value !== '')?.[1]
-    if (profile !== undefined) return String(profile).trim()
+    if (profile !== undefined) {
+      if (key === 'disability type') {
+        let codes = profile
+        if (typeof codes === 'string') {
+          try { codes = JSON.parse(codes) } catch { codes = codes.split(/,\s*/) }
+        }
+        if (Array.isArray(codes)) {
+          const availableOptions = detail.value?.demographic_options?.disability || []
+          return codes.map((code) => {
+            const normalizedCode = String(code).trim().replace(/^\[|\]$/g, '').replace(/^"|"$/g, '')
+            return availableOptions.find((option) => option.trim().startsWith(`${normalizedCode}:`)) || normalizedCode
+          }).join(', ')
+        }
+      }
+      return String(profile).trim()
+    }
   }
   return ''
 }
