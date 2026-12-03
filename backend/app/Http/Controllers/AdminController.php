@@ -228,6 +228,20 @@ class AdminController extends Controller
         $onDay = fn ($query) => $query->when($date, fn ($q) => $q->where('attendance_date', $date));
 
         $formFields = FormField::where('event_id', $event->id)->orderBy('sort_order')->get();
+        $demographicOptions = ['age' => [], 'gender' => [], 'ethnicity' => [], 'disability' => []];
+        foreach ($formFields as $field) {
+            $label = mb_strtolower((string) $field->label);
+            $group = match (true) {
+                str_contains($label, 'age') || str_contains($label, 'អាយុ') => 'age',
+                str_contains($label, 'gender') || str_contains($label, 'sex') || str_contains($label, 'ភេទ') => 'gender',
+                str_contains($label, 'ethnicity') || str_contains($label, 'nationality') || str_contains($label, 'race') || str_contains($label, 'ជនជាតិ') => 'ethnicity',
+                str_contains($label, 'disability') || str_contains($label, 'ពិការ') => 'disability',
+                default => null,
+            };
+            if ($group && $demographicOptions[$group] === []) {
+                $demographicOptions[$group] = array_values(array_filter((array) $field->options, fn ($value) => is_string($value) && trim($value) !== ''));
+            }
+        }
         $days = $event->days();
 
         $attendees = $event->registrations()
@@ -267,6 +281,8 @@ class AdminController extends Controller
                     'profile' => array_filter([
                         'gender' => $registration->gender,
                         'age' => $registration->age,
+                        'age_group' => $registration->age_group,
+                        'disability_type' => $registration->disability_type,
                         'organization' => $registration->organization,
                         'position' => $registration->position,
                         'address' => $registration->address,
@@ -281,6 +297,7 @@ class AdminController extends Controller
         return response()->json(['data' => [
             'event' => ['id' => $event->id, 'name' => $event->name, 'is_multi_day' => $event->isMultiDay()],
             'date' => $date,
+            'demographic_options' => $demographicOptions,
             'summary' => [
                 'total' => $attendees->count(),
                 'checked_in' => $attendees->whereNotNull('checked_in_at')->count(),

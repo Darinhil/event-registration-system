@@ -59,6 +59,9 @@ const detailLoading = ref(false)
 const detailError = ref('')
 const attendeeFilter = ref('all')
 const attendeeSearch = ref('')
+const demographicFilters = ref({ age: '', gender: '', ethnicity: '', disability: '' })
+const attendeePage = ref(1)
+const attendeePageSize = 10
 // Each day of an event is registered for and attended separately; 'all' shows every day.
 const attendeeDay = ref(typeof route.query.day === 'string' ? route.query.day : 'all')
 const attendeePanel = ref(null)
@@ -250,6 +253,8 @@ async function selectEvent(row, { scroll = true } = {}) {
   expandedId.value = null
   attendeeFilter.value = 'all'
   attendeeSearch.value = ''
+  demographicFilters.value = { age: '', gender: '', ethnicity: '', disability: '' }
+  attendeePage.value = 1
   if (String(route.query.event) !== String(row.id)) attendeeDay.value = 'all'
   router.replace({ query: { ...route.query, event: row.id } }).catch(() => {})
   const loadingList = loadAttendees()
@@ -274,6 +279,8 @@ const closeAttendees = () => {
   expandedId.value = null
   attendeeFilter.value = 'all'
   attendeeSearch.value = ''
+  demographicFilters.value = { age: '', gender: '', ethnicity: '', disability: '' }
+  attendeePage.value = 1
   attendeeDay.value = 'all'
   detailLoading.value = false
   router.replace({ query: { ...route.query, event: undefined, day: undefined } }).catch(() => {})
@@ -309,14 +316,49 @@ const profileEntries = (row) => Object.entries(row.profile || {})
 const formEntries = (row) => Object.entries(row.form_answers || {})
 const hasProfileData = (row) => profileEntries(row).length > 0 || formEntries(row).length > 0
 
+const demographicValue = (row, keys) => {
+  const normalize = (value) => String(value || '').trim().toLowerCase().replace(/[_-]+/g, ' ')
+  for (const key of keys) {
+    const answer = Object.entries(row.form_answers || {}).find(([name, value]) => normalize(name).includes(key) && value !== null && value !== '')?.[1]
+    if (answer !== undefined) return String(answer).trim()
+    const profile = Object.entries(row.profile || {}).find(([name, value]) => normalize(name) === key && value !== null && value !== '')?.[1]
+    if (profile !== undefined) return String(profile).trim()
+  }
+  return ''
+}
+const demographicFields = {
+  age: ['age group', 'age'],
+  gender: ['gender', 'sex'],
+  ethnicity: ['ethnicity', 'nationality', 'race'],
+  disability: ['disability type', 'disability'],
+}
+const demographicOptions = computed(() => Object.fromEntries(Object.entries(demographicFields).map(([field, keys]) => [
+  field,
+  [...new Set([
+    ...(detail.value?.demographic_options?.[field] || []),
+    ...(detail.value?.attendees || []).flatMap((row) => demographicValue(row, keys).split(/,\s*/).filter(Boolean)),
+  ])].sort((a, b) => a.localeCompare(b)),
+])))
+
 const attendeeRows = computed(() => {
   const query = attendeeSearch.value.trim().toLowerCase()
   return (detail.value?.attendees || []).filter((row) => {
     const matchesSegment = attendeeFilter.value === 'all' || (attendeeFilter.value === 'in' ? isPresent(row) : !isPresent(row))
     const matchesQuery = !query || `${row.name} ${row.email} ${row.phone} ${row.registration_code}`.toLowerCase().includes(query)
-    return matchesSegment && matchesQuery
+    const matchesDemographics = Object.entries(demographicFields).every(([field, keys]) => {
+      const selected = demographicFilters.value[field]
+      const value = demographicValue(row, keys)
+      return !selected || (field === 'disability' ? value.includes(selected) : value === selected)
+    })
+    return matchesSegment && matchesQuery && matchesDemographics
   })
 })
+const attendeePageCount = computed(() => Math.max(1, Math.ceil(attendeeRows.value.length / attendeePageSize)))
+const attendeePageRows = computed(() => attendeeRows.value.slice((attendeePage.value - 1) * attendeePageSize, attendeePage.value * attendeePageSize))
+const resetAttendeePage = () => { attendeePage.value = 1 }
+watch([attendeeSearch, attendeeFilter, attendeeDay], resetAttendeePage)
+watch(demographicFilters, resetAttendeePage, { deep: true })
+watch(attendeePageCount, (count) => { if (attendeePage.value > count) attendeePage.value = count })
 
 const segmentMeta = computed(() => ({
   all: { label: 'all attendees', file: 'all', short: 'All' },
@@ -326,22 +368,39 @@ const segmentMeta = computed(() => ({
 // What the Excel button exports: one day, or every day side by side.
 const exportScope = computed(() => combined.value ? 'Combined' : selectedReportDay.value && multiDayReport.value ? dayColumnLabel(selectedReportDay.value) : '')
 
+const exportDemographics = async () => {
+  const demographics = selectedEvent.value?.demographics || {}
+  const rows = Object.entries(demographics).flatMap(([group, counts]) =>
+    Object.entries(counts || {}).map(([label, count]) => [group.charAt(0).toUpperCase() + group.slice(1), label, Number(count || 0)]),
+  )
+  const slug = String(selectedEvent.value?.name || `event-${selectedEvent.value?.id}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  try {
+    await saveXlsx(['Group', 'Category', 'Attendees'], rows, `${slug}-demographics-${today()}`, 'Demographics', [{ wch: 18 }, { wch: 32 }, { wch: 14 }])
+    flash('Demographics downloaded to Excel.')
+  } catch {
+    detailError.value = 'The demographics file couldn’t be created. Please try again.'
+  }
+}
+
 const exportAttendeesCsv = async () => {
-  const people = (row, index) => [index + 1, row.name, row.email || '', row.phone || '', row.registration_code || '']
+  const demographicValuesFor = (row) => Object.entries(demographicFields).map(([field, keys]) => demographicValue(row, keys))
+  const people = (row, index) => [index + 1, row.name, row.email || '', row.phone || '', row.registration_code || '', ...demographicValuesFor(row)]
+  const demographicHeaders = ['Age', 'Gender', 'Ethnicity', 'Disability']
+  const demographicWidths = [{ wch: 24 }, { wch: 22 }, { wch: 32 }, { wch: 42 }]
   let headers
   let rows
   let widths
   if (combined.value) {
-    headers = ['No.', 'Name', 'Email', 'Phone', 'Registration Code', ...reportDays.value.flatMap((day) => [`${dayColumnLabel(day)} (${day.date}) Status`, `${dayColumnLabel(day)} Check-in Time`]), 'Days Present']
+    headers = ['No.', 'Name', 'Email', 'Phone', 'Registration Code', ...demographicHeaders, ...reportDays.value.flatMap((day) => [`${dayColumnLabel(day)} (${day.date}) Status`, `${dayColumnLabel(day)} Check-in Time`]), 'Days Present']
     rows = attendeeRows.value.map((row, index) => [
       ...people(row, index),
       ...reportDays.value.flatMap((day) => [statusWords[dayOf(row, day.date).status], checkInParts(dayOf(row, day.date).checked_in_at).time]),
       reportDays.value.filter((day) => dayOf(row, day.date).status === 'present').length,
     ])
-    widths = [{ wch: 5 }, { wch: 26 }, { wch: 28 }, { wch: 16 }, { wch: 28 }, ...reportDays.value.flatMap(() => [{ wch: 24 }, { wch: 20 }]), { wch: 13 }]
+    widths = [{ wch: 5 }, { wch: 26 }, { wch: 28 }, { wch: 16 }, { wch: 28 }, ...demographicWidths, ...reportDays.value.flatMap(() => [{ wch: 24 }, { wch: 20 }]), { wch: 13 }]
   } else {
     const day = reportDays.value.find((item) => item.date === shownDate.value)
-    headers = ['No.', 'Name', 'Email', 'Phone', 'Registration Code', 'Date', 'Day', 'Status', 'Check-in Date', 'Check-in Time', 'Checked In By']
+    headers = ['No.', 'Name', 'Email', 'Phone', 'Registration Code', ...demographicHeaders, 'Date', 'Day', 'Status', 'Check-in Date', 'Check-in Time', 'Checked In By']
     rows = attendeeRows.value.map((row, index) => {
       const attendance = dayOf(row)
       return [
@@ -354,7 +413,7 @@ const exportAttendeesCsv = async () => {
         attendance.checked_in_at ? (attendance.checked_in_by || 'Self check-in') : '',
       ]
     })
-    widths = [{ wch: 5 }, { wch: 26 }, { wch: 28 }, { wch: 16 }, { wch: 28 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 15 }, { wch: 13 }, { wch: 16 }]
+    widths = [{ wch: 5 }, { wch: 26 }, { wch: 28 }, { wch: 16 }, { wch: 28 }, ...demographicWidths, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 15 }, { wch: 13 }, { wch: 16 }]
   }
   const slug = String(selectedEvent.value?.name || `event-${selectedEvent.value?.id}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
   const scope = combined.value ? 'combined' : multiDayReport.value && selectedReportDay.value ? `day-${selectedReportDay.value.day_number}-${selectedReportDay.value.date}` : 'attendance'
@@ -477,7 +536,7 @@ onMounted(loadReports)
           <button v-if="hasFilters" type="button" class="rp-btn rp-btn--secondary" @click="clearFilters"><AppIcon name="filter-x" :size="16" />Clear filters</button>
           <RouterLink v-else to="/admin/events/new" class="rp-btn rp-btn--primary"><AppIcon name="plus" :size="16" />Create event</RouterLink>
         </div>
-        <div v-else class="rp-table-wrap">
+        <div v-else class="rp-table-wrap" tabindex="0" role="region" aria-label="Event list; scroll to view all events">
           <table class="rp-table">
             <thead>
               <tr>
@@ -502,7 +561,6 @@ onMounted(loadReports)
                 <td data-label="Registered" class="rp-num">
                   <strong>{{ Number(row.registrations || 0).toLocaleString() }}</strong>
                   <span v-if="row.capacity" class="rp-sub" :title="`${capacityPercent(row)}% of capacity`">of {{ Number(row.capacity).toLocaleString() }} · {{ capacityPercent(row) }}%</span>
-                  <span v-for="line in demographicLines(row)" :key="line" class="rp-demographic-line">{{ line }}</span>
                 </td>
                 <td data-label="Checked in" class="rp-num"><strong>{{ Number(row.checked_in || 0).toLocaleString() }}</strong></td>
                 <td data-label="No-show" class="rp-num">
@@ -557,7 +615,12 @@ onMounted(loadReports)
 
         <div class="attendee-tabs" role="group" aria-label="Check-in segments">
           <button type="button" :aria-pressed="attendeeFilter === 'all'" :class="{ active: attendeeFilter === 'all' }" @click="attendeeFilter = 'all'">All ({{ summary.total }})</button>
-          <button type="button" :aria-pressed="attendeeFilter === 'in'" :class="{ active: attendeeFilter === 'in' }" @click="attendeeFilter = 'in'">Present ({{ summary.checked_in }})</button>        </div>
+          <button type="button" :aria-pressed="attendeeFilter === 'in'" :class="{ active: attendeeFilter === 'in' }" @click="attendeeFilter = 'in'">Present ({{ summary.checked_in }})</button>
+          <label class="attendee-demographic-filter"><span class="sr-only">Filter by age</span><select v-model="demographicFilters.age" aria-label="Filter by age"><option value="">Any age</option><option v-for="value in demographicOptions.age" :key="value" :value="value">{{ value }}</option></select></label>
+          <label class="attendee-demographic-filter"><span class="sr-only">Filter by gender</span><select v-model="demographicFilters.gender" aria-label="Filter by gender"><option value="">Any gender</option><option v-for="value in demographicOptions.gender" :key="value" :value="value">{{ value }}</option></select></label>
+          <label class="attendee-demographic-filter"><span class="sr-only">Filter by ethnicity</span><select v-model="demographicFilters.ethnicity" aria-label="Filter by ethnicity"><option value="">Any ethnicity</option><option v-for="value in demographicOptions.ethnicity" :key="value" :value="value">{{ value }}</option></select></label>
+          <label class="attendee-demographic-filter"><span class="sr-only">Filter by disability</span><select v-model="demographicFilters.disability" aria-label="Filter by disability"><option value="">Any disability</option><option v-for="value in demographicOptions.disability" :key="value" :value="value">{{ value }}</option></select></label>
+        </div>
 
         <p v-if="detailError" class="inline-error attendee-inline-error" role="alert">{{ detailError }} <button type="button" @click="loadAttendees">Retry</button></p>
 
@@ -580,7 +643,7 @@ onMounted(loadReports)
               </tr>
             </thead>
             <tbody>
-              <template v-for="row in attendeeRows" :key="row.id">
+              <template v-for="row in attendeePageRows" :key="row.id">
                 <tr class="attendee-row" :class="{ 'is-expanded': expandedId === row.id }" @click="toggleProfile(row)">
                   <td>
                     <div class="attendee-name-cell">
@@ -645,7 +708,13 @@ onMounted(loadReports)
           </table>
         </div>
 
-        <div v-else-if="!detailError" class="event-empty-state">
+        <nav v-if="attendeeRows.length > attendeePageSize" class="attendee-pagination" aria-label="Attendee pages">
+          <button type="button" aria-label="Previous page" :disabled="attendeePage <= 1" @click="attendeePage--"><AppIcon name="chevron-left" :size="16" /></button>
+          <span aria-current="page">{{ attendeePage }}</span>
+          <button type="button" aria-label="Next page" :disabled="attendeePage >= attendeePageCount" @click="attendeePage++"><AppIcon name="chevron-right" :size="16" /></button>
+        </nav>
+
+        <div v-if="!detailLoading && !attendeeRows.length && !detailError" class="event-empty-state">
           <div class="empty-icon"><AppIcon name="users" :size="22" /></div>
           <h3>{{ attendeeSearch ? 'No matching attendees' : attendeeFilter === 'in' ? 'No check-ins yet' : attendeeFilter === 'out' ? 'Everyone has checked in' : 'No attendees yet' }}</h3>
           <p>{{ attendeeSearch ? 'Try a different name, email, or code.' : 'Attendee registrations for this event will appear here.' }}</p>
@@ -702,7 +771,14 @@ onMounted(loadReports)
 .reports-rate-track span.mid { background: #d77911; }
 .reports-rate-track span.low { background: #db5360; }
 .reports-rate b { color: #16345f; font-size: .72rem; }
-.attendee-tabs { display: flex; gap: 8px; margin: 4px 22px 14px; }
+.attendee-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 22px 14px; }
+.attendee-pagination { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 0 18px 14px; }
+.attendee-pagination button, .attendee-pagination span { display: grid; place-items: center; min-width: 34px; height: 34px; padding: 0 8px; border: 1px solid #e2e9ef; border-radius: 7px; background: #fff; color: #60758a; }
+.attendee-pagination button { cursor: pointer; }
+.attendee-pagination button:disabled { color: #b5c1ca; cursor: default; }
+.attendee-pagination span { border-color: #0b7f70; background: #0b7f70; color: #fff; font-weight: 700; }
+.attendee-demographic-filter select { min-height: 36px; max-width: 230px; padding: 0 28px 0 12px; border: 1px solid #dce8f4; border-radius: 9px; background: #fff; color: #33475c; font: inherit; font-size: .84rem; }
+.attendee-demographic-filter select:focus-visible { outline: 3px solid rgba(11, 127, 98, .22); outline-offset: 2px; }
 .daily-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 4px 22px 14px; }
 .daily-card { display: grid; gap: 3px; margin: 0; padding: 12px 14px; border: 1px solid #dce8f4; border-radius: 10px; background: #fff; color: #526e97; font-size: .8rem; text-align: left; cursor: pointer; }
 .daily-card strong { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; color: #0f1c2e; font-size: .88rem; }
