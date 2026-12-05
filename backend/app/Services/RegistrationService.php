@@ -6,6 +6,7 @@ use App\Models\Registration;
 use App\Models\User;
 use App\Models\Event;
 use App\Support\FormConditions;
+use App\Support\Identity;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Str;
@@ -45,8 +46,13 @@ class RegistrationService
 
         // Report duplicate email and one-per-account independently — both may apply.
         $conflicts = [];
-        if (!empty($data['email']) && Registration::where('event_id', $event->id)->where('email', $data['email'])->exists()) {
+        if (!empty($data['email']) && $this->emailTaken($event, $data['email'])) {
             $conflicts['email'] = 'Already registered for this event.';
+        }
+        // The same person registering again from a second account: same phone number (however it is
+        // written) and the same name. A shared family phone with a different name is still allowed.
+        if (! isset($conflicts['email']) && $this->samePersonRegistered($event, $data)) {
+            $conflicts['phone'] = 'Someone with this name and phone number is already registered for this event. Sign in with the account you registered with, or ask the check-in desk.';
         }
         if ((bool) ($settings['one_per_account'] ?? true) && $user->registrations()->where('event_id', $event->id)->exists()) {
             $conflicts['event_id'] = 'You are already registered for this event.';
@@ -85,7 +91,7 @@ class RegistrationService
         // such as "K: Under 18" must never be written to the integer `age` column.
         $this->hydrateCoreFields($data, $fields, $formData);
 
-        if (!empty($data['email']) && Registration::where('event_id', $event->id)->where('email', $data['email'])->where('id', '!=', $registration->id)->exists()) {
+        if (!empty($data['email']) && $this->emailTaken($event, $data['email'], $registration->id)) {
             throw ValidationException::withMessages(['email' => 'Already registered for this event.']);
         }
 
@@ -125,12 +131,30 @@ class RegistrationService
         return $replaced;
     }
 
+    /** An email is the same address in any letter case. */
+    private function emailTaken(Event $event, string $email, ?int $exceptId = null): bool
+    {
+        return Registration::where('event_id', $event->id)
+            ->whereRaw('lower(email) = ?', [mb_strtolower(trim($email))])
+            ->when($exceptId, fn ($query) => $query->whereKeyNot($exceptId))
+            ->exists();
+    }
+
+    private function samePersonRegistered(Event $event, array $data): bool
+    {
+        $phone = Identity::phone($data['phone'] ?? null) ?? Identity::phone($data['telephone'] ?? null);
+        if (! $phone || empty($data['full_name'])) return false;
+
+        return Registration::where('event_id', $event->id)->where('phone_normalized', $phone)->pluck('full_name')
+            ->contains(fn ($name) => Identity::nameSimilarity($name, $data['full_name']) >= Identity::SAME_NAME);
+    }
+
     /**
      * Next code for this event's name. registration_code is unique across all events, so
      * events that share a name share the sequence. Names with no Latin letters (e.g. Khmer)
      * have no slug, so they use the event id.
      */
-    private function nextRegistrationCode(Event $event): string
+    public function nextRegistrationCode(Event $event): string
     {
         $base = preg_match('/[a-z0-9]/i', (string) $event->name) ? strtoupper(Str::slug($event->name)) : "EVENT-{$event->id}";
         $last = (string) Registration::where('registration_code', 'like', "{$base}-%")->latest('id')->value('registration_code');

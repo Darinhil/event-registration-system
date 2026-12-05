@@ -69,6 +69,10 @@ return [
     // Registration dates are calendar days where the organisation works.
     'business_timezone' => env('BUSINESS_TIMEZONE', 'Asia/Phnom_Penh'),
 
+    // Phone numbers written with this country code ("+855 12 345 678") are the same as the local
+    // form ("012 345 678") when accounts, registrations and imported lists are matched.
+    'phone_country_code' => env('PHONE_COUNTRY_CODE', '855'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

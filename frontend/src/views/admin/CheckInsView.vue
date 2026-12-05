@@ -204,7 +204,8 @@ const runSearch = async () => {
     busy.value = false
   }
 }
-const pickSuggestion = (item) => lookupCredential(item.registration_code, 'search')
+// Older registrations can lack a code; their QR token still finds them.
+const pickSuggestion = (item) => lookupCredential(item.registration_code || item.qr_token, 'search')
 const submitCode = () => lookupCredential(manualCode.value, 'code')
 const handleScan = (value) => {
   cameraOn.value = false
@@ -425,7 +426,10 @@ onBeforeUnmount(() => { cameraOn.value = false })
         <div>
           <h1>Participant Check-in</h1>
         </div>
-        <span v-if="phase === 'ongoing'" class="ck-live"><i aria-hidden="true" />Event in progress</span>
+        <div class="ck-header__actions">
+          <span v-if="phase === 'ongoing'" class="ck-live"><i aria-hidden="true" />Event in progress</span>
+          <RouterLink :to="{ path: '/admin/check-ins/import', query: selectedEventId ? { event: selectedEventId } : {} }" class="ck-btn ck-btn--ghost ck-btn--sm"><AppIcon name="file-spreadsheet" :size="16" />Import &amp; match a list</RouterLink>
+        </div>
       </header>
 
       <p v-if="eventsError" class="ck-alert ck-alert--error" role="alert">
