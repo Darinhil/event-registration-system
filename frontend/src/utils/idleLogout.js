@@ -1,8 +1,8 @@
-// Signs out a browser that someone forgot to log out of. Staff accounts can open the admin
-// tools, so they get the shorter limit. Activity in any tab counts (shared through localStorage),
-// and the limit is checked on start-up too, so a browser reopened the next day is already signed out.
+// Signs out a staff browser that someone forgot to log out of: staff accounts can open the admin
+// tools. Attendees stay signed in until they sign out, so the phone they registered on checks them
+// in at the venue without signing in again. Activity in any tab counts (shared through localStorage),
+// and the limit is checked on start-up too, so a staff browser reopened the next day is already signed out.
 const STAFF_IDLE_MS = 30 * 60 * 1000
-const ATTENDEE_IDLE_MS = 2 * 60 * 60 * 1000
 const LAST_ACTIVE_KEY = 'event_last_active'
 const CHECK_EVERY_MS = 30 * 1000
 const WRITE_EVERY_MS = 15 * 1000
@@ -32,7 +32,7 @@ const lastActive = () => {
 
 /** Call before the first navigation finishes, so an expired session never opens a protected page. */
 export const startIdleLogout = (auth, router) => {
-  const limit = () => (auth.canAccessAdmin ? STAFF_IDLE_MS : ATTENDEE_IDLE_MS)
+  const limit = () => (auth.canAccessAdmin ? STAFF_IDLE_MS : Infinity)
   // Already on a page that needs an account: go to sign-in. Elsewhere the header simply switches to "Log in".
   const leaveProtectedPage = () => {
     const current = router.currentRoute.value

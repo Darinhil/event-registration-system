@@ -48,10 +48,11 @@ class AuthController extends Controller
 
     public function logout(Request $request): \Illuminate\Http\JsonResponse { $request->user()->currentAccessToken()?->delete(); return response()->json(['message' => 'Logged out.']); }
 
-    // A forgotten sign-in must not last forever: staff tokens expire after a working day, attendee tokens after
-    // a month. The browser also signs out after inactivity (frontend/src/utils/idleLogout.js).
+    // Staff tokens can open the admin tools, so they expire after a working day (and the browser signs staff out
+    // after inactivity, frontend/src/utils/idleLogout.js). Attendees stay signed in until they sign out, so the
+    // phone they registered on still opens their pass and checks them in on every event day.
     private function issueToken(User $user): string
     {
-        return $user->createToken('web', ['*'], $user->isStaff() ? now()->addHours(12) : now()->addDays(30))->plainTextToken;
+        return $user->createToken('web', ['*'], $user->isStaff() ? now()->addHours(12) : null)->plainTextToken;
     }
 }
