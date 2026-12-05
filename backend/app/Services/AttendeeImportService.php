@@ -37,7 +37,8 @@ class AttendeeImportService
      */
     public function analyze(Event $event, array $rows): array
     {
-        $registrations = $event->registrations()->with(['user:id,name,email,phone,phone_normalized', 'checkIns'])->get();
+        // Keyed once: re-keying every registration per row made a 2000-row file take over a minute.
+        $registrations = $event->registrations()->with(['user:id,name,email,phone,phone_normalized', 'checkIns'])->get()->keyBy('id');
         $index = $this->index($registrations);
         $checkInDay = $event->status === 'cancelled' ? null : $event->checkInDay();
 
@@ -148,7 +149,8 @@ class AttendeeImportService
         return $index;
     }
 
-    private function matchRow(array $row, int $position, Event $event, Collection $registrations, array $index, ?string $checkInDay): array
+    /** @param  Collection<int, Registration>  $byId  the event's registrations keyed by id */
+    private function matchRow(array $row, int $position, Event $event, Collection $byId, array $index, ?string $checkInDay): array
     {
         $input = [
             'full_name' => $this->text($row['full_name'] ?? null),
@@ -169,7 +171,6 @@ class AttendeeImportService
         $result['keys'] = ['phone' => $phone, 'email' => $email, 'name' => implode(' ', Identity::nameTokens($input['full_name']))];
 
         // Every registration that shares something with the row, and what it shares.
-        $byId = $registrations->keyBy('id');
         $candidates = [];
         $code = $input['registration_code'] ? Str::upper($input['registration_code']) : null;
         if ($code && isset($index['code'][$code])) $candidates[$index['code'][$code]]['code'] = true;
@@ -235,11 +236,8 @@ class AttendeeImportService
         // The root cause of most failed self check-ins: the registration belongs to an account the
         // person no longer signs in with (often the same phone number written another way).
         $account = $registration->user;
-        if ($account && ($phone || $email)) {
-            $accountMatches = ($phone && $account->phone_normalized === $phone) || ($email && Identity::email($account->email) === $email);
-            if (! $accountMatches) {
-                $issues[] = 'It was registered from the account “'.($account->email ?: $account->phone ?: $account->name).'”, which doesn’t use this phone number or email. Self check-in only finds it when that account is signed in, so check this person in at the desk.';
-            }
+        if ($account && $this->isSomeoneElsesAccount($account, $registration, $phone, $email)) {
+            $issues[] = 'It was registered from someone else’s account (“'.($account->email ?: $account->phone).'”, '.$account->name.'). Self check-in only finds it when that account is signed in, so check this person in at the desk.';
         }
 
         $registrationPhone = $registration->phone_normalized ?? Identity::phone($registration->telephone);
@@ -251,6 +249,29 @@ class AttendeeImportService
             'reasons' => [...$blockers, ...$issues],
             'can_apply' => $blockers === [],
         ];
+    }
+
+    /**
+     * Whether the registration was made from an account that isn't this person's (a parent, a
+     * colleague, an old account). Phone and email are compared where both the list and the account
+     * have one; when they share neither (the list has a phone, the account only an email) the
+     * account's name decides, so a person's own email account is not reported.
+     */
+    private function isSomeoneElsesAccount(User $account, Registration $registration, ?string $phone, ?string $email): bool
+    {
+        $accountEmail = Identity::email($account->email);
+        $compared = array_filter([
+            'phone' => $phone && $account->phone_normalized ? $account->phone_normalized === $phone : null,
+            'email' => $email && $accountEmail ? $accountEmail === $email : null,
+        ], fn ($same) => $same !== null);
+        if ($compared !== []) return ! in_array(true, $compared, true);
+
+        // An account named "Dara" for the registration "Sok Dara" is the same person's.
+        $accountName = Identity::nameTokens($account->name);
+        $registeredName = Identity::nameTokens($registration->full_name);
+        if ($accountName === [] || $registeredName === [] || array_diff($accountName, $registeredName) === []) return false;
+
+        return Identity::tokenSimilarity($accountName, $registeredName) < Identity::SIMILAR_NAME;
     }
 
     private function whyUncertain(array $candidate, array $input): string

@@ -68,7 +68,7 @@ class AttendeeImportTest extends TestCase
         $this->registration(['full_name' => 'Keo Sophea', 'phone' => '011 222 333', 'email' => 'sophea@example.com']);
         $this->registration(['full_name' => 'KEO Sophea', 'phone' => '+855 11 222 333', 'email' => 'sophea2@example.com']);
         // Registered from a parent's account: self check-in can't find it.
-        $parent = User::factory()->create(['email' => 'parent@example.com']);
+        $parent = User::factory()->create(['name' => 'Lim Sopheap', 'email' => 'parent@example.com']);
         $this->registration(['full_name' => 'Lim Nita', 'phone' => '088 765 432', 'email' => null], $parent);
         $this->registration(['full_name' => 'Cancelled Person', 'phone' => '015 555 555', 'status' => 'cancelled']);
         User::factory()->create(['phone' => '070 707 070', 'email' => null]);
@@ -105,6 +105,35 @@ class AttendeeImportTest extends TestCase
 
         // Checking the list changes nothing.
         $this->assertSame(0, CheckIn::count());
+    }
+
+    public function test_a_persons_own_email_account_is_not_reported_as_someone_elses(): void
+    {
+        // The list only has a phone and the account only an email: nothing to compare, so the name decides.
+        $own = User::factory()->create(['name' => 'Rina', 'email' => 'rina@example.com', 'phone' => null]);
+        $this->registration(['full_name' => 'Touch Rina', 'phone' => '015 444 555', 'email' => 'rina@example.com'], $own);
+        $this->admin();
+
+        $row = $this->row($this->preview([['row' => 2, 'full_name' => 'Touch Rina', 'phone' => '+855 15 444 555']]), 2);
+        $this->assertSame('matched', $row['status']);
+        $this->assertSame([], $row['reasons']);
+    }
+
+    public function test_a_large_list_is_matched_quickly(): void
+    {
+        $user = User::factory()->create(['name' => 'Bulk Organiser']);
+        $rows = [];
+        foreach (range(0, 1499) as $i) {
+            $phone = sprintf('0%02d %03d %03d', 10 + $i % 89, 100 + intdiv($i, 89), $i % 1000);
+            Registration::insert(['user_id' => $user->id, 'event_id' => $this->event->id, 'event_name' => $this->event->name, 'event_date' => $this->event->starts_at, 'full_name' => "Person {$i}", 'phone' => $phone, 'phone_normalized' => \App\Support\Identity::phone($phone), 'registration_code' => "BIG-{$i}", 'qr_token' => (string) Str::uuid(), 'status' => 'confirmed', 'photo_consent' => false, 'created_at' => now(), 'updated_at' => now()]);
+            $rows[] = ['row' => $i + 2, 'phone' => '+855 '.substr(str_replace(' ', '', $phone), 1)];
+        }
+        $this->admin();
+
+        $started = microtime(true);
+        $report = $this->preview($rows);
+        $this->assertLessThan(15, microtime(true) - $started, 'Matching 1500 rows should take seconds, not minutes.');
+        $this->assertSame(1500, $report['summary']['issue']);
     }
 
     public function test_a_shared_family_phone_without_a_name_needs_review(): void
