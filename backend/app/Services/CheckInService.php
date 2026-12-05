@@ -57,10 +57,20 @@ class CheckInService
         if (! $atDesk && ($venueToken === '' || ! is_string($entranceToken) || ! hash_equals($venueToken, $entranceToken))) {
             throw ValidationException::withMessages(['entrance_token' => 'Scan the check-in QR code at the event entrance to check in.']);
         }
-        $event = $registration->event;
-        $day = $event?->checkInDay();
+        $day = $registration->event?->checkInDay();
         if (! $day) { throw ValidationException::withMessages(['credential' => 'This event has ended, so check-in is closed.']); }
-        $alreadyIn = fn () => ValidationException::withMessages(['credential' => $event->isMultiDay()
+
+        return $this->recordCheckIn($registration, $user, $day, $photoConsent);
+    }
+
+    /**
+     * File one check-in for one day of the event. A registration is checked in at most once per day;
+     * its other days and earlier check-ins are never touched.
+     */
+    public function recordCheckIn(Registration $registration, User $user, string $day, ?bool $photoConsent = null): CheckIn
+    {
+        $event = $registration->event;
+        $alreadyIn = fn () => ValidationException::withMessages(['credential' => $event?->isMultiDay()
             ? 'This registration is already checked in for '.$event->dayLabel($day).'.'
             : 'This registration is already checked in.']);
         if ($registration->checkIns()->where('attendance_date', $day)->exists()) { throw $alreadyIn(); }

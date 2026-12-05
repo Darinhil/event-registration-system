@@ -17,6 +17,7 @@ const CheckInView = () => import('../views/user/CheckInView.vue')
 const DashboardView = () => import('../views/admin/DashboardView.vue')
 const UsersView = () => import('../views/admin/UsersView.vue')
 const CheckInsView = () => import('../views/admin/CheckInsView.vue')
+const AttendeeImportView = () => import('../views/admin/AttendeeImportView.vue')
 const AuthView = () => import('../views/public/AuthView.vue')
 const EventSetupView = () => import('../views/admin/EventSetupView.vue')
 const FormBuilderView = () => import('../views/admin/FormBuilderView.vue')
@@ -59,6 +60,7 @@ const router = createRouter({
     { path: '/admin/events/:id', component: EventDetailsView, meta: eventStaff },
     { path: '/admin/users', component: UsersView, meta: eventStaff },
     { path: '/admin/check-ins', component: CheckInsView, meta: eventStaff },
+    { path: '/admin/check-ins/import', component: AttendeeImportView, meta: eventStaff },
     { path: '/admin/reports', component: ReportsView, meta: eventStaff },
     { path: '/admin/personnel-profile', component: PersonnelProfileView, meta: staff },
     { path: '/admin/admin-accounts', component: AdminAccountsView, meta: { ...staff, adminOnly: true } },

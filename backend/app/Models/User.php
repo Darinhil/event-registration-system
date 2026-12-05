@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Support\Identity;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -20,6 +21,14 @@ class User extends Authenticatable
     public function isStaff(): bool { return in_array($this->role, self::STAFF_ROLES, true); }
 
     public function isMasterAdmin(): bool { return $this->role === 'admin'; }
+
+    /** The phone number in one form, so signing in with "012345678" finds the account made with "012 345 678". */
+    protected static function booted(): void
+    {
+        static::saving(function (User $user): void {
+            $user->phone_normalized = Identity::phone($user->phone);
+        });
+    }
 
     /**
      * The attributes that are mass assignable.

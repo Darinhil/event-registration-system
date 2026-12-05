@@ -67,7 +67,8 @@ const resolveRegistration = async (token) => {
   } catch (error) {
     const status = error.response?.status
     lookupError.value = !error.response ? 'We couldn’t reach the server. Check your connection and try again.'
-      : status === 404 ? 'You’re not registered for this event.'
+      // The server says whether someone with this account's phone or email registered from another account.
+      : status === 404 ? (error.response.data?.message?.startsWith('You’re not registered') ? error.response.data.message : 'You’re not registered for this event.')
       : status === 422 ? 'This QR code isn’t valid any more. Ask the event team for the current check-in code.'
       : store.error || 'We couldn’t look up your registration.'
   } finally {

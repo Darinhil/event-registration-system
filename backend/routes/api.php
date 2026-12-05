@@ -3,6 +3,7 @@
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\AdminCompliancePolicyController;
 use App\Http\Controllers\AdminTrainingController;
+use App\Http\Controllers\AttendeeImportController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CheckInController;
 use App\Http\Controllers\ComplianceController;
@@ -107,6 +108,8 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::put('/events/{event}/registrants/{registration}', [AdminController::class, 'updateRegistrant'])->middleware('can:update,event');
         Route::delete('/events/{event}/registrants/{registration}', [AdminController::class, 'deleteRegistrant'])->middleware('can:update,event');
         Route::post('/events/{event}/check-in-qr', [EventController::class, 'regenerateCheckInQr'])->middleware('can:update,event');
+        Route::post('/events/{event}/attendee-import/preview', [AttendeeImportController::class, 'preview'])->middleware(['can:view,event', 'throttle:30,1']);
+        Route::post('/events/{event}/attendee-import/apply', [AttendeeImportController::class, 'apply'])->middleware(['can:update,event', 'throttle:10,1']);
         Route::get('/events/{event}/form-builder', [FormBuilderController::class, 'show'])->middleware('can:view,event');
         Route::put('/events/{event}/form-builder', [FormBuilderController::class, 'update'])->middleware('can:update,event');
         Route::patch('/events/{event}/form-builder/publish', [FormBuilderController::class, 'publish'])->middleware('can:update,event');

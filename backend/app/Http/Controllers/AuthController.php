@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Support\Identity;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 
@@ -19,7 +20,10 @@ class AuthController extends Controller
             $request->validate(['identifier' => ['email', 'unique:users,email']]);
             $account = ['email' => $identifier, 'phone' => null];
         } else {
-            $request->validate(['identifier' => ['regex:/^[+]?[0-9][0-9\s().-]{7,24}$/', 'unique:users,phone']]);
+            // One account per phone number however it is written: "012 345 678" and "+855 12345678" are the same number.
+            $request->validate(['identifier' => ['regex:/^[+]?[0-9][0-9\s().-]{7,24}$/', function (string $attribute, mixed $value, \Closure $fail): void {
+                if (User::where('phone_normalized', Identity::phone($value))->exists()) $fail('An account with this phone number already exists. Sign in instead.');
+            }]]);
             $account = ['email' => null, 'phone' => $identifier];
         }
 
@@ -31,17 +35,24 @@ class AuthController extends Controller
     {
         $data = $request->validate(['identifier' => ['required', 'string', 'max:150'], 'password' => ['required']]);
         $identifier = trim($data['identifier']);
-        $user = User::where('email', $identifier)->orWhere('phone', $identifier)->first();
-        abort_unless($user && Hash::check($data['password'], $user->password), 422, 'Invalid credentials.');
+        // A phone number signs in however it is written. Older data can hold two accounts for one number,
+        // so the password decides which one is meant.
+        $phone = Identity::phone($identifier);
+        $user = User::where('email', $identifier)->orWhere('phone', $identifier)
+            ->when($phone, fn ($query) => $query->orWhere('phone_normalized', $phone))
+            ->orderBy('id')->get()
+            ->first(fn (User $candidate) => Hash::check($data['password'], $candidate->password));
+        abort_unless($user, 422, 'Invalid credentials.');
         return response()->json(['data' => new UserResource($user), 'token' => $this->issueToken($user)]);
     }
 
     public function logout(Request $request): \Illuminate\Http\JsonResponse { $request->user()->currentAccessToken()?->delete(); return response()->json(['message' => 'Logged out.']); }
 
-    // A forgotten sign-in must not last forever: staff tokens expire after a working day, attendee tokens after
-    // a month. The browser also signs out after inactivity (frontend/src/utils/idleLogout.js).
+    // Staff tokens can open the admin tools, so they expire after a working day (and the browser signs staff out
+    // after inactivity, frontend/src/utils/idleLogout.js). Attendees stay signed in until they sign out, so the
+    // phone they registered on still opens their pass and checks them in on every event day.
     private function issueToken(User $user): string
     {
-        return $user->createToken('web', ['*'], $user->isStaff() ? now()->addHours(12) : now()->addDays(30))->plainTextToken;
+        return $user->createToken('web', ['*'], $user->isStaff() ? now()->addHours(12) : null)->plainTextToken;
     }
 }

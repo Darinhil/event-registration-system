@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Identity;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,6 +16,14 @@ class Registration extends Model
     protected $fillable = ['user_id', 'event_id', 'form_data', 'registration_code', 'event_name', 'event_date', 'event_location', 'full_name', 'gender', 'age', 'phone', 'email', 'organization', 'profile_photo', 'emergency_contact_name', 'emergency_contact_phone', 'age_group', 'disability_type', 'address', 'business_entity', 'position', 'telephone', 'photo_consent', 'signature', 'qr_token', 'status'];
 
     protected $appends = [];
+
+    /** The phone number in one form, so "012 345 678" and "+855 12345678" are found as the same person. */
+    protected static function booted(): void
+    {
+        static::saving(function (Registration $registration): void {
+            $registration->phone_normalized = Identity::phone($registration->phone) ?? Identity::phone($registration->telephone);
+        });
+    }
 
     protected function casts(): array
     {

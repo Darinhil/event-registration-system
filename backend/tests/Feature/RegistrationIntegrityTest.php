@@ -101,9 +101,13 @@ class RegistrationIntegrityTest extends TestCase
         $this->register($this->answers([$this->fields['email']->id => 'other@example.com']), $user)->assertStatus(422)->assertJsonValidationErrors('event_id');
         $this->register($this->answers())->assertStatus(422)->assertJsonValidationErrors('email');
 
-        $this->register($this->answers([$this->fields['email']->id => 'b@example.com']))->assertCreated();
-        $this->register($this->answers([$this->fields['email']->id => 'c@example.com']))->assertCreated();
-        $this->register($this->answers([$this->fields['email']->id => 'd@example.com']))->assertStatus(422)->assertJsonValidationErrors(['event_id' => 'full']);
+        // The same name and phone number from another account is the same person registering twice.
+        $this->register($this->answers([$this->fields['email']->id => 'b@example.com']))->assertStatus(422)->assertJsonValidationErrors('phone');
+
+        $person = fn (string $name, string $email, string $phone) => $this->answers([$this->fields['name']->id => $name, $this->fields['email']->id => $email, $this->fields['phone']->id => $phone]);
+        $this->register($person('Chan Vanna', 'b@example.com', '097 111 222'))->assertCreated();
+        $this->register($person('Keo Sophea', 'c@example.com', '011 222 333'))->assertCreated();
+        $this->register($person('Lim Nita', 'd@example.com', '088 765 432'))->assertStatus(422)->assertJsonValidationErrors(['event_id' => 'full']);
         $this->assertSame(3, Registration::count());
         $this->getJson("/api/events/{$this->event->id}")->assertJsonPath('registration.open', false)->assertJsonPath('registration.reason', 'This event is full.');
     }

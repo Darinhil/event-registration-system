@@ -7,6 +7,8 @@ use App\Http\Requests\CheckInPreviewRequest;
 use App\Http\Resources\RegistrationResource;
 use App\Models\Event;
 use App\Models\Registration;
+use App\Models\User;
+use App\Support\Identity;
 use Illuminate\Validation\ValidationException;
 use App\Services\CheckInService;
 use Illuminate\Http\Request;
@@ -42,6 +44,11 @@ class CheckInController extends Controller
         elseif ($request->filled('entrance_token')) {
             $event = Event::where('check_in_qr_token', $request->input('entrance_token'))->first();
             $registration = $event ? $user->registrations()->where('event_id', $event->id)->first() : null;
+            // A valid entrance QR with no registration on this account is not a bad QR code: say so, and
+            // point people who registered from another account (e.g. another phone format) to the desk.
+            if ($event && ! $registration) abort(404, $this->registeredElsewhere($event, $user)
+                ? 'You’re not registered for this event on this account, but someone with your phone number or email is. Sign in with the account you registered with, or ask the check-in desk to check you in.'
+                : 'You’re not registered for this event.');
         }
         if (! $registration) {
             if ($request->filled('event_id') && ! $user->registrations()->where('event_id', $request->integer('event_id'))->exists()) abort(404);
@@ -59,13 +66,30 @@ class CheckInController extends Controller
         $event = Event::findOrFail($data['event_id']);
         abort_unless($request->user()->can('view', $event), 403);
         $query = trim($data['query']);
-        // Phone numbers are matched with spaces/dashes ignored so "012 345 678" finds "012345678".
-        $digits = preg_replace('/[^0-9+]/', '', $query);
-        $matches = $event->registrations()->where(fn ($q) => $q->where('registration_code', 'like', "%{$query}%")->orWhere('full_name', 'like', "%{$query}%")->orWhere('email', 'like', "%{$query}%")
-            ->when(strlen($digits) >= 3, fn ($q) => $q->orWhereRaw("REPLACE(REPLACE(COALESCE(phone, ''), ' ', ''), '-', '') like ?", ["%{$digits}%"])->orWhereRaw("REPLACE(REPLACE(COALESCE(telephone, ''), ' ', ''), '-', '') like ?", ["%{$digits}%"])))
+        // Phone numbers match however they are written: "012 345 678", "+855 12345678" and "12345678" are one number.
+        $digits = preg_replace('/\D/', '', $query);
+        $phone = preg_match('/\p{L}/u', $query) ? null : (Identity::phone($query) ?? (strlen($digits) >= 3 ? $digits : null));
+        // Every word of the name, in any order: "Dara Sok" finds "Sok Dara".
+        $words = preg_split('/\s+/u', $query, -1, PREG_SPLIT_NO_EMPTY);
+        $matches = $event->registrations()->where(fn ($q) => $q->where('registration_code', 'like', "%{$query}%")->orWhere('email', 'like', "%{$query}%")
+            ->orWhere(fn ($name) => collect($words)->each(fn ($word) => $name->where('full_name', 'like', "%{$word}%")))
+            ->when($phone, fn ($q) => $q->orWhere('phone_normalized', 'like', "%{$phone}%")->orWhereRaw("REPLACE(REPLACE(COALESCE(telephone, ''), ' ', ''), '-', '') like ?", ["%{$digits}%"])))
             ->with(['event', 'checkIns'])->limit(10)->get();
         if ($matches->count() === 1) { $registration = $matches->first()->append_form_values(); return response()->json(['data' => ['registration' => (new RegistrationResource($registration))->resolve(), 'suggestions' => []]]); }
-        if ($matches->count() > 1) return response()->json(['data' => ['registration' => null, 'suggestions' => $matches->map(fn ($item) => ['id' => $item->id, 'full_name' => $item->full_name, 'registration_code' => $item->registration_code, 'email' => $item->email, 'phone' => $item->phone ?: $item->telephone, 'checked_in_at' => $item->currentCheckIn()?->checked_in_at?->toIso8601String()])]]);
+        // qr_token lets the desk open a registration that has no registration code.
+        if ($matches->count() > 1) return response()->json(['data' => ['registration' => null, 'suggestions' => $matches->map(fn ($item) => ['id' => $item->id, 'full_name' => $item->full_name, 'registration_code' => $item->registration_code, 'qr_token' => $item->qr_token, 'email' => $item->email, 'phone' => $item->phone ?: $item->telephone, 'checked_in_at' => $item->currentCheckIn()?->checked_in_at?->toIso8601String()])]]);
         throw ValidationException::withMessages(['query' => 'No registration found for that search.']);
+    }
+
+    private function registeredElsewhere(Event $event, User $user): bool
+    {
+        $phone = Identity::phone($user->phone);
+        $email = Identity::email($user->email);
+        if (! $phone && ! $email) return false;
+
+        return $event->registrations()->where(fn ($q) => $q
+            ->when($phone, fn ($q) => $q->orWhere('phone_normalized', $phone))
+            ->when($email, fn ($q) => $q->orWhereRaw('lower(email) = ?', [$email])))
+            ->exists();
     }
 }
