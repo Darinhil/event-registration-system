@@ -219,6 +219,112 @@ class AdminReportsTest extends TestCase
         $this->assertSame('Dara Chan', $searched[0]['name']);
     }
 
+    public function test_event_report_attendees_count_unique_attendance_check_ins_and_gender_per_day(): void
+    {
+        config(['app.business_timezone' => 'Asia/Phnom_Penh']);
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2030-03-11 10:00', 'Asia/Phnom_Penh'));
+        Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
+        $event = $this->event([
+            'starts_at' => \Illuminate\Support\Carbon::parse('2030-03-10 08:00', 'Asia/Phnom_Penh')->utc(),
+            'ends_at' => \Illuminate\Support\Carbon::parse('2030-03-12 17:00', 'Asia/Phnom_Penh')->utc(),
+        ]);
+        $genderField = \App\Models\FormField::create(['event_id' => $event->id, 'label' => 'ភេទ/Gender', 'type' => 'select', 'options' => ['ស្រី/Female', 'ប្រុស/Male'], 'sort_order' => 0]);
+        // "ប្រភេទ" means "type": it contains "ភេទ" (gender) but is not the gender question.
+        $typeField = \App\Models\FormField::create(['event_id' => $event->id, 'label' => 'ប្រភេទ/Type', 'type' => 'select', 'options' => ['M: Member'], 'sort_order' => 1]);
+        // Fixed account names: the search also looks at the account, and a random one ("Juanita") could match "nit".
+        $person = fn (string $name, array $extra = []) => $this->register(User::factory()->create(['name' => $name, 'email' => Str::slug($name).'@example.com']), $event, ['full_name' => $name, ...$extra]);
+        $checkIn = fn (Registration $registration, string $day) => \App\Models\CheckIn::create(['registration_id' => $registration->id, 'attendance_date' => $day, 'checked_in_at' => now()]);
+
+        $sokha = $person('Sokha', ['gender' => 'male']);
+        $checkIn($sokha, '2030-03-10');
+        $checkIn($sokha, '2030-03-11');
+        $checkIn($person('Bopha', ['gender' => 'female']), '2030-03-10');
+        // An older registration: the gender is only in the form answer.
+        $checkIn($person('Nita', ['form_data' => [$genderField->id => 'F: ស្រី/Female']]), '2030-03-11');
+        $checkIn($person('No Gender'), '2030-03-10');
+        $person('Other', ['gender' => 'other']);
+        $person('Typed', ['form_data' => [$typeField->id => 'M: Member']]);
+        // Checked in before the event's dates were moved: still counted, on its own day.
+        $checkIn($person('Early'), '2030-03-09');
+
+        $data = $this->getJson("/api/admin/events/{$event->id}/report-attendees")->assertOk()->json('data');
+
+        $this->assertSame([
+            'registered' => 7, 'attended' => 5, 'check_ins' => 6, 'days' => 4,
+            'male_registered' => 1, 'female_registered' => 2, 'other_registered' => 1, 'unknown_registered' => 3,
+            'male_attended' => 1, 'female_attended' => 2,
+        ], $data['attendance']);
+
+        $days = collect($data['days'])->keyBy('date');
+        $this->assertSame(['2030-03-09', '2030-03-10', '2030-03-11', '2030-03-12'], $days->keys()->all());
+        $this->assertSame([3, 1, 1, 4, 0], [$days['2030-03-10']['present'], $days['2030-03-10']['male_present'], $days['2030-03-10']['female_present'], $days['2030-03-10']['absent'], $days['2030-03-10']['not_yet']]);
+        $this->assertSame([2, 1, 1], [$days['2030-03-11']['present'], $days['2030-03-11']['male_present'], $days['2030-03-11']['female_present']]);
+        $this->assertSame([0, 7], [$days['2030-03-12']['present'], $days['2030-03-12']['not_yet']]);
+
+        $people = collect($data['attendees'])->keyBy('name');
+        $this->assertSame(['male', 2], [$people['Sokha']['gender'], $people['Sokha']['days_present']]);
+        $this->assertSame('female', $people['Nita']['gender']);
+        $this->assertNull($people['No Gender']['gender']);
+        $this->assertNull($people['Typed']['gender']);
+        // Absent only once a day is over; today and later days are "not yet".
+        $this->assertSame(['present', 'absent', 'not_yet', 'not_yet'], [$people['Sokha']['days']['2030-03-11']['status'], $people['Nita']['days']['2030-03-10']['status'], $people['Bopha']['days']['2030-03-11']['status'], $people['Sokha']['days']['2030-03-12']['status']]);
+        $this->assertSame('present', $people['Early']['days']['2030-03-09']['status']);
+
+        // Filters narrow the list but never the event totals.
+        $filtered = $this->getJson("/api/admin/events/{$event->id}/report-attendees?check_in=in&search=nit")->json('data');
+        $this->assertSame(['Nita'], collect($filtered['attendees'])->pluck('name')->all());
+        $this->assertSame(5, $filtered['attendance']['attended']);
+        $this->assertSame(['Nita', 'Sokha'], collect($this->getJson("/api/admin/events/{$event->id}/report-attendees?check_in=in&date=2030-03-11")->json('data.attendees'))->pluck('name')->sort()->values()->all());
+
+        // The event list's demographics read form answers the same way: Nita is female, not "Other".
+        $report = collect($this->getJson('/api/admin/reports')->json('data'))->firstWhere('id', $event->id);
+        $this->assertSame(['M' => 1, 'F' => 2, 'Other' => 1], $report['demographics']['gender']);
+    }
+
+    public function test_event_report_attendees_offer_the_form_choices_of_the_demographic_questions(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
+        $event = $this->event();
+        $field = fn (string $label, array $options, int $order) => \App\Models\FormField::create(['event_id' => $event->id, 'label' => $label, 'type' => 'select', 'options' => $options, 'sort_order' => $order]);
+        // Asked first, but not demographic questions: "ប្រភេទ" (type) contains "ភេទ" (gender), "Language" contains "age".
+        $field('ប្រភេទប្រតិបត្តិការណ៍/Type of Operation', ['M: Member'], 0);
+        $field('Language', ['Khmer', 'English'], 1);
+        $field('ភេទ/Gender', ['ស្រី/Female', 'ប្រុស/Male'], 2);
+        $field('អាយុ/Age Group', ['Y: 18-29', 'A: 30-60'], 3);
+        $field('ជនជាតិ/Ethnicity', ['Khmer', 'Cham'], 4);
+        $field('Disability', ['C: Difficulty seeing'], 5);
+
+        $options = $this->getJson("/api/admin/events/{$event->id}/report-attendees")->assertOk()->json('data.demographic_options');
+
+        $this->assertSame([
+            'age' => ['Y: 18-29', 'A: 30-60'],
+            'gender' => ['ស្រី/Female', 'ប្រុស/Male'],
+            'ethnicity' => ['Khmer', 'Cham'],
+            'disability' => ['C: Difficulty seeing'],
+        ], $options);
+    }
+
+    public function test_the_registrant_list_pages_through_everyone_once_even_when_accounts_share_a_timestamp(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
+        $event = $this->event();
+        $this->freezeSecond();
+        // An import or a busy morning: 150 accounts created in the same second.
+        $registrations = collect(range(1, 150))->map(fn (int $i) => $this->register(User::factory()->create(['name' => "Bulk {$i}"]), $event, ['full_name' => "Bulk {$i}", 'registration_code' => "BULK-{$i}"]));
+
+        $codes = collect();
+        $page = 1;
+        do {
+            $response = $this->getJson("/api/admin/users?event_id={$event->id}&per_page=100&page={$page}")->assertOk();
+            $codes->push(...collect($response->json('data'))->flatMap(fn (array $user) => collect($user['registrations'])->pluck('registration_code')));
+        } while ($page++ < $response->json('last_page'));
+
+        $this->assertCount(150, $codes);
+        $this->assertCount(150, $codes->unique());
+        // Newest first, the latest account breaking the tie.
+        $this->assertSame($registrations->last()->registration_code, $codes->first());
+    }
+
     public function test_event_report_attendees_require_an_admin(): void
     {
         $event = $this->event();

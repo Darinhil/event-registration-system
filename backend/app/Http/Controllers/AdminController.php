@@ -8,6 +8,7 @@ use App\Models\FormField;
 use App\Models\Registration;
 use App\Models\User;
 use App\Services\RegistrationService;
+use App\Support\Gender;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\Rule;
 
@@ -164,14 +165,8 @@ class AdminController extends Controller
                     $label = trim((string) $value);
                     if ($label !== '') $demographics[$group][$label] = ($demographics[$group][$label] ?? 0) + 1;
                 };
-                $gender = strtolower(trim((string) ($registration->gender ?: ($answers->get('gender') ?: $answers->get('sex')))));
-                $gender = match (true) {
-                    in_array($gender, ['m', 'male'], true) => 'M',
-                    in_array($gender, ['f', 'female'], true) => 'F',
-                    $gender !== '' => 'Other',
-                    default => '',
-                };
-                $increment('gender', $gender);
+                // Same reading as the attendee report: answers like "ស្រី/Female" count as female, not "Other".
+                $increment('gender', ['male' => 'M', 'female' => 'F', 'other' => 'Other'][Gender::of($registration)] ?? '');
                 $age = $registration->age_group ?: $answers->get('age group');
                 if (! $age && $registration->age !== null) $age = $registration->age < 18 ? 'Under 18' : ($registration->age < 30 ? '18–29' : ($registration->age <= 45 ? '30–45' : ($registration->age < 60 ? '46–59' : '60+')));
                 $increment('age', $age);
@@ -221,31 +216,46 @@ class AdminController extends Controller
      */
     public function eventReportAttendees(\Illuminate\Http\Request $request, Event $event): JsonResponse
     {
-        $search = trim((string) $request->query('search'));
+        $search = mb_strtolower(trim((string) $request->query('search')));
         $checkIn = (string) $request->query('check_in');
         $request->validate(['date' => ['nullable', 'date_format:Y-m-d']]);
         $date = $request->query('date');
-        $onDay = fn ($query) => $query->when($date, fn ($q) => $q->where('attendance_date', $date));
 
         $formFields = FormField::where('event_id', $event->id)->orderBy('sort_order')->get();
-        $days = $event->days();
-
-        $attendees = $event->registrations()
+        // The choices of the form's age, gender, ethnicity and disability questions, for the report's filters.
+        // Whole words only: "age" is inside "language" and "ភេទ" (gender) inside "ប្រភេទ" (type).
+        $demographicOptions = ['age' => [], 'gender' => [], 'ethnicity' => [], 'disability' => []];
+        foreach ($formFields as $field) {
+            $label = mb_strtolower((string) $field->label);
+            $words = preg_split('/[^\p{L}\p{M}]+/u', $label, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $has = fn (array $english) => array_intersect($words, $english) !== [];
+            $group = match (true) {
+                $has(['age']) || str_contains($label, 'អាយុ') => 'age',
+                $has(['gender', 'sex', 'ភេទ']) => 'gender',
+                $has(['ethnicity', 'nationality', 'race']) || str_contains($label, 'ជនជាតិ') => 'ethnicity',
+                $has(['disability', 'disabilities']) || str_contains($label, 'ពិការ') => 'disability',
+                default => null,
+            };
+            if ($group && $demographicOptions[$group] === []) {
+                $demographicOptions[$group] = array_values(array_filter((array) $field->options, fn ($value) => is_string($value) && trim($value) !== ''));
+            }
+        }
+        // Every registration and check-in of the event, matched by registration id. The event totals come from all
+        // of them; the search and check-in filters only narrow the list.
+        $registrations = $event->registrations()
             ->with(['user:id,name,email,phone', 'checkIns.staff:id,name', 'event:id,form_config'])
-            ->when($checkIn === 'in', fn ($query) => $query->whereHas('checkIns', $onDay))
-            ->when($checkIn === 'out', fn ($query) => $query->whereDoesntHave('checkIns', $onDay))
-            ->when($search !== '', fn ($query) => $query->where(fn ($q) => $q
-                ->where('full_name', 'like', "%{$search}%")
-                ->orWhere('email', 'like', "%{$search}%")
-                ->orWhere('phone', 'like', "%{$search}%")
-                ->orWhere('registration_code', 'like', "%{$search}%")
-                ->orWhereHas('user', fn ($u) => $u
-                    ->where('name', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%"))))
             ->latest()
-            ->get()
+            ->get();
+        // The event's days, plus any day someone checked in on outside them (the dates were changed later), so
+        // each person's columns and the day totals always count the same check-ins.
+        $days = collect($event->days())
+            ->merge($registrations->flatMap(fn (Registration $registration) => $registration->checkIns->map(fn (CheckIn $checkIn) => $checkIn->attendanceDay())))
+            ->filter()->unique()->sort()->values()->all();
+
+        $attendees = $registrations
             ->map(function (Registration $registration) use ($formFields, $date, $days) {
                 $registration->append_form_values($formFields);
+                // One check-in per registration per day (a unique index guarantees it); keyed by day all the same.
                 $byDay = $registration->checkIns->keyBy(fn (CheckIn $checkIn) => $checkIn->attendanceDay());
                 $shown = $date ? $byDay->get($date) : $registration->checkIns->sortByDesc('checked_in_at')->first();
                 return [
@@ -255,6 +265,7 @@ class AdminController extends Controller
                     'name' => $registration->full_name ?: $registration->user?->name,
                     'email' => $registration->email ?: $registration->user?->email,
                     'phone' => $registration->phone ?: $registration->user?->phone,
+                    'gender' => Gender::of($registration),
                     'status' => $registration->status,
                     'checked_in_at' => $shown?->checked_in_at?->toIso8601String(),
                     'checked_in_by' => $shown?->staff?->name,
@@ -264,9 +275,14 @@ class AdminController extends Controller
                         'checked_in_at' => $byDay->get($day)?->checked_in_at?->toIso8601String(),
                         'checked_in_by' => $byDay->get($day)?->staff?->name,
                     ]])->all(),
+                    'days_present' => $byDay->keys()->filter()->count(),
+                    // Only for the search below; not part of the response.
+                    '_search' => mb_strtolower(implode(' ', [$registration->full_name, $registration->email, $registration->phone, $registration->registration_code, $registration->user?->name, $registration->user?->email])),
                     'profile' => array_filter([
                         'gender' => $registration->gender,
                         'age' => $registration->age,
+                        'age_group' => $registration->age_group,
+                        'disability_type' => $registration->disability_type,
                         'organization' => $registration->organization,
                         'position' => $registration->position,
                         'address' => $registration->address,
@@ -278,9 +294,37 @@ class AdminController extends Controller
                 ];
             });
 
+        // Whole-event attendance, whatever the filters. A person who attended several days counts once in
+        // "attended" and once per day in "check_ins"; a missing gender is counted as neither male nor female.
+        $attended = $attendees->where('days_present', '>', 0);
+        $attendance = [
+            'registered' => $attendees->count(),
+            'attended' => $attended->count(),
+            'check_ins' => $attendees->sum('days_present'),
+            'days' => count($days),
+            'male_registered' => $attendees->where('gender', 'male')->count(),
+            'female_registered' => $attendees->where('gender', 'female')->count(),
+            'other_registered' => $attendees->where('gender', 'other')->count(),
+            'unknown_registered' => $attendees->whereNull('gender')->count(),
+            'male_attended' => $attended->where('gender', 'male')->count(),
+            'female_attended' => $attended->where('gender', 'female')->count(),
+        ];
+        $presentOn = fn (string $day, ?string $gender = null) => $attendees
+            ->filter(fn (array $row) => $row['days'][$day]['status'] === 'present' && ($gender === null || $row['gender'] === $gender))->count();
+        $dailyTotals = collect($this->eventDays($event, $attendees->count(), collect($days)->mapWithKeys(fn (string $day) => [$day => $presentOn($day)])->filter()->all()))
+            ->map(fn (array $day) => [...$day, 'male_present' => $presentOn($day['date'], 'male'), 'female_present' => $presentOn($day['date'], 'female')])
+            ->all();
+
+        $attendees = $attendees
+            ->when($checkIn === 'in', fn ($rows) => $rows->filter(fn (array $row) => $date ? ($row['days'][$date]['status'] ?? null) === 'present' : $row['days_present'] > 0))
+            ->when($checkIn === 'out', fn ($rows) => $rows->reject(fn (array $row) => $date ? ($row['days'][$date]['status'] ?? null) === 'present' : $row['days_present'] > 0))
+            ->when($search !== '', fn ($rows) => $rows->filter(fn (array $row) => str_contains($row['_search'], $search)))
+            ->map(fn (array $row) => collect($row)->except('_search')->all());
+
         return response()->json(['data' => [
             'event' => ['id' => $event->id, 'name' => $event->name, 'is_multi_day' => $event->isMultiDay()],
             'date' => $date,
+            'demographic_options' => $demographicOptions,
             'summary' => [
                 'total' => $attendees->count(),
                 'checked_in' => $attendees->whereNotNull('checked_in_at')->count(),
@@ -288,8 +332,9 @@ class AdminController extends Controller
                 'absent' => $attendees->where('attendance', 'absent')->count(),
                 'not_yet' => $attendees->where('attendance', 'not_yet')->count(),
             ],
+            'attendance' => $attendance,
             // Every day of the event, whatever the filters, for the day picker and daily totals.
-            'days' => $this->eventDays($event, $event->registrations()->count(), $this->presentByEventDay([$event->id])[$event->id] ?? []),
+            'days' => $dailyTotals,
             'attendees' => $attendees->values(),
         ]]);
     }
@@ -340,7 +385,9 @@ class AdminController extends Controller
                 ->orWhere('phone', 'like', "%{$search}%")))
             ->when($checkIn === 'in', fn ($query) => $query->whereHas('registrations', fn ($q) => $inScope($q)->whereHas('checkIn')))
             ->when($checkIn === 'out', fn ($query) => $query->whereHas('registrations', fn ($q) => $inScope($q)->whereDoesntHave('checkIn')))
-            ->latest()
+            // The id breaks ties: accounts created in the same second (an import, a busy morning) could otherwise
+            // change order between pages, so the registrant list and its exports would skip or repeat people.
+            ->latest()->latest('id')
             ->paginate(min(max((int) $request->query('per_page', 25), 1), 100));
         $page->getCollection()->each(fn (User $user) => $user->registrations->each(function (Registration $registration) use ($formFields): void {
             $registration->append_form_values($formFields);
@@ -353,7 +400,7 @@ class AdminController extends Controller
             'event_id' => $eventId > 0 ? $eventId : null,
         ]));
     }
-    public function checkIns(\Illuminate\Http\Request $request) { return CheckIn::query()->whereHas('registration.event', fn ($q) => $q->visibleTo($request->user()))->with(['registration:id,user_id,event_id,registration_code,full_name,email,phone', 'registration.user:id,name,email,phone', 'staff:id,name,email'])->latest('checked_in_at')->paginate(min(max((int) $request->query('per_page', 25), 1), 100)); }
+    public function checkIns(\Illuminate\Http\Request $request) { return CheckIn::query()->whereHas('registration.event', fn ($q) => $q->visibleTo($request->user()))->with(['registration:id,user_id,event_id,registration_code,full_name,email,phone', 'registration.user:id,name,email,phone', 'staff:id,name,email'])->latest('checked_in_at')->latest('id')->paginate(min(max((int) $request->query('per_page', 25), 1), 100)); }
 
     /**
      * Per-event check-in log + summary for the live check-in desk. Everyone registered is expected

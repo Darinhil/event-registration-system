@@ -89,6 +89,8 @@ table { max-width: 100%; }
   .event-card-actions > * { width: 100%; justify-content: center; text-align: center; }
   .reports-tools { align-items: stretch; flex-direction: column; }
   .reports-tools > *, .reports-search, .reports-search input { width: 100%; }
+  /* Stacked in a column, the 220px flex basis above would become the search box's height. */
+  .reports-search { flex: 0 0 auto; }
   .reports-tools .secondary-button { justify-content: center; }
 }
 
