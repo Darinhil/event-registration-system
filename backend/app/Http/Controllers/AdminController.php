@@ -222,6 +222,24 @@ class AdminController extends Controller
         $date = $request->query('date');
 
         $formFields = FormField::where('event_id', $event->id)->orderBy('sort_order')->get();
+        // The choices of the form's age, gender, ethnicity and disability questions, for the report's filters.
+        // Whole words only: "age" is inside "language" and "ភេទ" (gender) inside "ប្រភេទ" (type).
+        $demographicOptions = ['age' => [], 'gender' => [], 'ethnicity' => [], 'disability' => []];
+        foreach ($formFields as $field) {
+            $label = mb_strtolower((string) $field->label);
+            $words = preg_split('/[^\p{L}\p{M}]+/u', $label, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $has = fn (array $english) => array_intersect($words, $english) !== [];
+            $group = match (true) {
+                $has(['age']) || str_contains($label, 'អាយុ') => 'age',
+                $has(['gender', 'sex', 'ភេទ']) => 'gender',
+                $has(['ethnicity', 'nationality', 'race']) || str_contains($label, 'ជនជាតិ') => 'ethnicity',
+                $has(['disability', 'disabilities']) || str_contains($label, 'ពិការ') => 'disability',
+                default => null,
+            };
+            if ($group && $demographicOptions[$group] === []) {
+                $demographicOptions[$group] = array_values(array_filter((array) $field->options, fn ($value) => is_string($value) && trim($value) !== ''));
+            }
+        }
         // Every registration and check-in of the event, matched by registration id. The event totals come from all
         // of them; the search and check-in filters only narrow the list.
         $registrations = $event->registrations()
@@ -263,6 +281,8 @@ class AdminController extends Controller
                     'profile' => array_filter([
                         'gender' => $registration->gender,
                         'age' => $registration->age,
+                        'age_group' => $registration->age_group,
+                        'disability_type' => $registration->disability_type,
                         'organization' => $registration->organization,
                         'position' => $registration->position,
                         'address' => $registration->address,
@@ -304,6 +324,7 @@ class AdminController extends Controller
         return response()->json(['data' => [
             'event' => ['id' => $event->id, 'name' => $event->name, 'is_multi_day' => $event->isMultiDay()],
             'date' => $date,
+            'demographic_options' => $demographicOptions,
             'summary' => [
                 'total' => $attendees->count(),
                 'checked_in' => $attendees->whereNotNull('checked_in_at')->count(),

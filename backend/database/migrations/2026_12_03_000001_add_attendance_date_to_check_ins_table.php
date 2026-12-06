@@ -16,15 +16,18 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('check_ins', function (Blueprint $table): void {
-            $table->date('attendance_date')->nullable()->after('registration_id');
-        });
+        if (! Schema::hasColumn('check_ins', 'attendance_date')) {
+            Schema::table('check_ins', function (Blueprint $table): void {
+                $table->date('attendance_date')->nullable()->after('registration_id');
+            });
+        }
 
         $timezone = config('app.business_timezone');
         $events = [];
         DB::table('check_ins')
             ->join('registrations', 'registrations.id', '=', 'check_ins.registration_id')
             ->select(['check_ins.id', 'check_ins.checked_in_at', 'registrations.event_id'])
+            ->whereNull('check_ins.attendance_date')
             ->orderBy('check_ins.id')
             ->chunk(500, function ($rows) use ($timezone, &$events): void {
                 foreach ($rows as $row) {
@@ -39,13 +42,18 @@ return new class extends Migration
 
         // One check-in per registration per day. The new index is added first: MySQL needs an
         // index on registration_id for its foreign key while the old one is dropped.
-        Schema::table('check_ins', function (Blueprint $table): void {
-            $table->unique(['registration_id', 'attendance_date']);
-            $table->index('attendance_date');
-        });
-        Schema::table('check_ins', function (Blueprint $table): void {
-            $table->dropUnique(['registration_id']);
-        });
+        if (! Schema::hasIndex('check_ins', ['registration_id', 'attendance_date'], 'unique')) {
+            Schema::table('check_ins', fn (Blueprint $table) => $table->unique(['registration_id', 'attendance_date']));
+        }
+        if (! Schema::hasIndex('check_ins', 'check_ins_attendance_date_index')) {
+            Schema::table('check_ins', fn (Blueprint $table) => $table->index('attendance_date'));
+        }
+        // Index names can differ between databases that were created from equivalent schemas.
+        foreach (Schema::getIndexes('check_ins') as $index) {
+            if (($index['unique'] ?? false) && ($index['columns'] ?? []) === ['registration_id']) {
+                Schema::table('check_ins', fn (Blueprint $table) => $table->dropUnique($index['name']));
+            }
+        }
 
         // An earlier, uncommitted version of this feature put a day on registrations. Registration
         // is once per event, so that column goes if a database has it.

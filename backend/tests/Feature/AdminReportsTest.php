@@ -281,6 +281,29 @@ class AdminReportsTest extends TestCase
         $this->assertSame(['M' => 1, 'F' => 2, 'Other' => 1], $report['demographics']['gender']);
     }
 
+    public function test_event_report_attendees_offer_the_form_choices_of_the_demographic_questions(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
+        $event = $this->event();
+        $field = fn (string $label, array $options, int $order) => \App\Models\FormField::create(['event_id' => $event->id, 'label' => $label, 'type' => 'select', 'options' => $options, 'sort_order' => $order]);
+        // Asked first, but not demographic questions: "ប្រភេទ" (type) contains "ភេទ" (gender), "Language" contains "age".
+        $field('ប្រភេទប្រតិបត្តិការណ៍/Type of Operation', ['M: Member'], 0);
+        $field('Language', ['Khmer', 'English'], 1);
+        $field('ភេទ/Gender', ['ស្រី/Female', 'ប្រុស/Male'], 2);
+        $field('អាយុ/Age Group', ['Y: 18-29', 'A: 30-60'], 3);
+        $field('ជនជាតិ/Ethnicity', ['Khmer', 'Cham'], 4);
+        $field('Disability', ['C: Difficulty seeing'], 5);
+
+        $options = $this->getJson("/api/admin/events/{$event->id}/report-attendees")->assertOk()->json('data.demographic_options');
+
+        $this->assertSame([
+            'age' => ['Y: 18-29', 'A: 30-60'],
+            'gender' => ['ស្រី/Female', 'ប្រុស/Male'],
+            'ethnicity' => ['Khmer', 'Cham'],
+            'disability' => ['C: Difficulty seeing'],
+        ], $options);
+    }
+
     public function test_the_registrant_list_pages_through_everyone_once_even_when_accounts_share_a_timestamp(): void
     {
         Sanctum::actingAs(User::factory()->create(['role' => 'admin']));

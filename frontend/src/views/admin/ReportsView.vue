@@ -58,6 +58,9 @@ const detail = ref(null)
 const detailLoading = ref(false)
 const detailError = ref('')
 const attendeeSearch = ref('')
+const demographicFilters = ref({ age: '', ethnicity: '', disability: '' })
+const attendeePage = ref(1)
+const attendeePageSize = 10
 // Each day of an event is registered for and attended separately; 'all' shows every day.
 const attendeeDay = ref(typeof route.query.day === 'string' ? route.query.day : 'all')
 // Who the list shows: 'all', 'any' (attended at least one day), 'every' (every event day), 'none' (no check-in)
@@ -127,16 +130,6 @@ const overallRate = computed(() => totals.value.startedRegistrations ? Math.roun
 const rateTone = (rate) => (Number(rate) >= 70 ? 'good' : Number(rate) >= 40 ? 'mid' : 'low')
 const rateWord = { good: 'Strong', mid: 'Moderate', low: 'Low' }
 const capacityPercent = (row) => row.capacity ? Math.min(100, Math.round((Number(row.registrations || 0) / Number(row.capacity)) * 100)) : null
-const demographicLines = (row) => {
-  const genders = { F: 0, M: 0, Other: 0, ...(row.demographics?.gender || {}) }
-  const ages = { 'Under 18': 0, '18–29': 0, '30–45': 0, '46–59': 0, '60+': 0, ...(row.demographics?.age || {}) }
-  const format = (counts) => Object.entries(counts || {}).map(([name, count]) => `${name} ${count}`).join(' · ')
-  return [
-    `Gender: ${format(genders)}`,
-    `Age: ${format(ages)}`,
-    `Nationality: ${format(row.demographics?.nationality) || 'No data yet'}`,
-  ]
-}
 
 const loadReports = async () => {
   loading.value = true
@@ -252,6 +245,8 @@ async function selectEvent(row, { scroll = true } = {}) {
   detail.value = null
   expandedId.value = null
   attendeeSearch.value = ''
+  demographicFilters.value = { age: '', ethnicity: '', disability: '' }
+  attendeePage.value = 1
   if (String(route.query.event) !== String(row.id)) {
     attendeeDay.value = 'all'
     attendeeShow.value = 'all'
@@ -279,6 +274,8 @@ const closeAttendees = () => {
   detail.value = null
   expandedId.value = null
   attendeeSearch.value = ''
+  demographicFilters.value = { age: '', ethnicity: '', disability: '' }
+  attendeePage.value = 1
   attendeeDay.value = 'all'
   attendeeShow.value = 'all'
   attendeeGender.value = 'all'
@@ -342,8 +339,14 @@ const showOptions = computed(() => {
 watch(reportDays, (days) => {
   if (attendeeShow.value.startsWith('day:') && !days.some((day) => `day:${day.date}` === attendeeShow.value)) attendeeShow.value = 'all'
 })
-const hasAttendeeFilters = computed(() => attendeeShow.value !== 'all' || attendeeGender.value !== 'all' || Boolean(attendeeSearch.value.trim()))
-const clearAttendeeFilters = () => { attendeeShow.value = 'all'; attendeeGender.value = 'all'; attendeeSearch.value = '' }
+const hasAttendeeFilters = computed(() => attendeeShow.value !== 'all' || attendeeGender.value !== 'all' || Boolean(attendeeSearch.value.trim())
+  || Object.values(demographicFilters.value).some(Boolean))
+const clearAttendeeFilters = () => {
+  attendeeShow.value = 'all'
+  attendeeGender.value = 'all'
+  attendeeSearch.value = ''
+  demographicFilters.value = { age: '', ethnicity: '', disability: '' }
+}
 const expandedId = ref(null)
 const toggleProfile = (row) => { expandedId.value = expandedId.value === row.id ? null : row.id }
 const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'
@@ -352,30 +355,87 @@ const profileEntries = (row) => Object.entries(row.profile || {})
 const formEntries = (row) => Object.entries(row.form_answers || {})
 const hasProfileData = (row) => profileEntries(row).length > 0 || formEntries(row).length > 0
 
+const demographicValue = (row, keys) => {
+  const normalize = (value) => String(value || '').trim().toLowerCase().replace(/[_-]+/g, ' ')
+  // Whole words: "age" must not match the "Language" question.
+  const asks = (label, key) => new RegExp(`(^|[^\\p{L}])${key}([^\\p{L}]|$)`, 'u').test(normalize(label))
+  for (const key of keys) {
+    const answer = Object.entries(row.form_answers || {}).find(([name, value]) => asks(name, key) && value !== null && value !== '')?.[1]
+    if (answer !== undefined) return String(answer).trim()
+    const profile = Object.entries(row.profile || {}).find(([name, value]) => normalize(name) === key && value !== null && value !== '')?.[1]
+    if (profile !== undefined) {
+      if (key === 'disability type') {
+        let codes = profile
+        if (typeof codes === 'string') {
+          try { codes = JSON.parse(codes) } catch { codes = codes.split(/,\s*/) }
+        }
+        if (Array.isArray(codes)) {
+          const availableOptions = detail.value?.demographic_options?.disability || []
+          return codes.map((code) => {
+            const normalizedCode = String(code).trim().replace(/^\[|\]$/g, '').replace(/^"|"$/g, '')
+            return availableOptions.find((option) => option.trim().startsWith(`${normalizedCode}:`)) || normalizedCode
+          }).join(', ')
+        }
+      }
+      return String(profile).trim()
+    }
+  }
+  return ''
+}
+// Gender has its own filter (from the server's reading of the gender field), so it is not repeated here.
+const demographicFields = {
+  age: ['age group', 'age'],
+  ethnicity: ['ethnicity', 'nationality', 'race'],
+  disability: ['disability type', 'disability'],
+}
+const demographicLabels = { age: 'Age', ethnicity: 'Ethnicity', disability: 'Disability' }
+const demographicOptions = computed(() => Object.fromEntries(Object.entries(demographicFields).map(([field, keys]) => [
+  field,
+  [...new Set([
+    ...(detail.value?.demographic_options?.[field] || []),
+    ...(detail.value?.attendees || []).flatMap((row) => demographicValue(row, keys).split(/,\s*/).filter(Boolean)),
+  ])].sort((a, b) => a.localeCompare(b)),
+])))
+
 const attendeeRows = computed(() => {
   const query = attendeeSearch.value.trim().toLowerCase()
+  const matchesDemographics = (row) => Object.entries(demographicFields).every(([field, keys]) => {
+    const selected = demographicFilters.value[field]
+    const value = demographicValue(row, keys)
+    return !selected || (field === 'disability' ? value.includes(selected) : value === selected)
+  })
   return (detail.value?.attendees || []).filter((row) => matchesShow(row)
     && (attendeeGender.value === 'all' || row.gender === attendeeGender.value)
+    && matchesDemographics(row)
     && (!query || `${row.name} ${row.email} ${row.phone} ${row.registration_code}`.toLowerCase().includes(query)))
 })
+// The table shows ten people at a time; Excel and Print always cover every filtered person.
+const attendeePageCount = computed(() => Math.max(1, Math.ceil(attendeeRows.value.length / attendeePageSize)))
+const attendeePageRows = computed(() => attendeeRows.value.slice((attendeePage.value - 1) * attendeePageSize, attendeePage.value * attendeePageSize))
+const resetAttendeePage = () => { attendeePage.value = 1 }
+watch([attendeeSearch, attendeeShow, attendeeGender, attendeeDay], resetAttendeePage)
+watch(demographicFilters, resetAttendeePage, { deep: true })
+watch(attendeePageCount, (count) => { if (attendeePage.value > count) attendeePage.value = count })
 
 // The filters in words, for the export's summary sheet and file name.
 const filterDescription = computed(() => [
   attendeeShow.value !== 'all' ? showOptions.value.find((option) => option.value === attendeeShow.value)?.label.replace(/ \(\d+\)$/, '') : '',
   attendeeGender.value !== 'all' ? genderLabel(attendeeGender.value) : '',
+  ...Object.keys(demographicFields).map((field) => demographicFilters.value[field] ? `${demographicLabels[field]}: ${demographicFilters.value[field]}` : ''),
   attendeeSearch.value.trim() ? `search “${attendeeSearch.value.trim()}”` : '',
 ].filter(Boolean).join(' · '))
 
 /** The filtered list with every day's status, plus a summary sheet of male/female attendance per day. */
 const exportAttendeesCsv = async () => {
   const days = reportDays.value
-  const headers = ['No.', 'Name', 'Gender', 'Phone', 'Email', 'Registration Code', ...days.flatMap((day) => [`${dayColumnLabel(day)} (${day.date})`, `${dayColumnLabel(day)} Check-in Time`]), 'Days Attended']
+  const headers = ['No.', 'Name', 'Gender', ...Object.values(demographicLabels), 'Phone', 'Email', 'Registration Code', ...days.flatMap((day) => [`${dayColumnLabel(day)} (${day.date})`, `${dayColumnLabel(day)} Check-in Time`]), 'Days Attended']
   const rows = attendeeRows.value.map((row, index) => [
-    index + 1, row.name || '', genderLabel(row.gender), row.phone || '', row.email || '', row.registration_code || '',
+    index + 1, row.name || '', genderLabel(row.gender), ...Object.values(demographicFields).map((keys) => demographicValue(row, keys)),
+    row.phone || '', row.email || '', row.registration_code || '',
     ...days.flatMap((day) => [statusWords[dayOf(row, day.date).status], checkInParts(dayOf(row, day.date).checked_in_at).time]),
     daysPresent(row),
   ])
-  const widths = [{ wch: 5 }, { wch: 26 }, { wch: 11 }, { wch: 16 }, { wch: 28 }, { wch: 24 }, ...days.flatMap(() => [{ wch: 20 }, { wch: 16 }]), { wch: 13 }]
+  const widths = [{ wch: 5 }, { wch: 26 }, { wch: 11 }, { wch: 22 }, { wch: 28 }, { wch: 36 }, { wch: 16 }, { wch: 28 }, { wch: 24 }, ...days.flatMap(() => [{ wch: 20 }, { wch: 16 }]), { wch: 13 }]
   const total = stats.value || {}
   const summaryRows = [
     ['Event', selectedEvent.value?.name || ''],
@@ -522,7 +582,7 @@ onMounted(loadReports)
           <button v-if="hasFilters" type="button" class="rp-btn rp-btn--secondary" @click="clearFilters"><AppIcon name="filter-x" :size="16" />Clear filters</button>
           <RouterLink v-else to="/admin/events/new" class="rp-btn rp-btn--primary"><AppIcon name="plus" :size="16" />Create event</RouterLink>
         </div>
-        <div v-else class="rp-table-wrap">
+        <div v-else class="rp-table-wrap" tabindex="0" role="region" aria-label="Event list; scroll to view all events">
           <table class="rp-table">
             <thead>
               <tr>
@@ -547,7 +607,6 @@ onMounted(loadReports)
                 <td data-label="Registered" class="rp-num">
                   <strong>{{ Number(row.registrations || 0).toLocaleString() }}</strong>
                   <span v-if="row.capacity" class="rp-sub" :title="`${capacityPercent(row)}% of capacity`">of {{ Number(row.capacity).toLocaleString() }} · {{ capacityPercent(row) }}%</span>
-                  <span v-for="line in demographicLines(row)" :key="line" class="rp-demographic-line">{{ line }}</span>
                 </td>
                 <td data-label="Checked in" class="rp-num"><strong>{{ Number(row.checked_in || 0).toLocaleString() }}</strong></td>
                 <td data-label="No-show" class="rp-num">
@@ -658,6 +717,16 @@ onMounted(loadReports)
           <div class="att-gender" role="group" aria-label="Filter by gender">
             <button v-for="option in [{ value: 'all', label: 'All genders' }, { value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }]" :key="option.value" type="button" :class="[`is-${option.value}`, { active: attendeeGender === option.value }]" :aria-pressed="attendeeGender === option.value" @click="attendeeGender = option.value">{{ option.label }}</button>
           </div>
+          <!-- Age, ethnicity and disability, from the form's own choices; shown only when the event collected them. -->
+          <template v-for="(label, field) in demographicLabels" :key="field">
+            <label v-if="demographicOptions[field].length" class="att-filter att-filter--demographic" :class="{ 'is-active': demographicFilters[field] }">
+              <span class="sr-only">Filter by {{ label.toLowerCase() }}</span>
+              <select v-model="demographicFilters[field]" :aria-label="`Filter by ${label.toLowerCase()}`">
+                <option value="">Any {{ label.toLowerCase() }}</option>
+                <option v-for="value in demographicOptions[field]" :key="value" :value="value">{{ value }}</option>
+              </select>
+            </label>
+          </template>
           <button v-if="hasAttendeeFilters" type="button" class="rp-btn rp-btn--text" @click="clearAttendeeFilters"><AppIcon name="filter-x" :size="16" />Clear filters</button>
           <span class="att-count" aria-live="polite">{{ attendeeRows.length }} of {{ summary.total }} shown</span>
         </div>
@@ -687,7 +756,7 @@ onMounted(loadReports)
               </tr>
             </thead>
             <tbody>
-              <template v-for="row in attendeeRows" :key="row.id">
+              <template v-for="row in attendeePageRows" :key="row.id">
                 <tr class="attendee-row" :class="{ 'is-expanded': expandedId === row.id }" @click="toggleProfile(row)">
                   <td>
                     <div class="attendee-name-cell">
@@ -755,7 +824,14 @@ onMounted(loadReports)
           </table>
         </div>
 
-        <div v-else-if="!detailError" class="event-empty-state">
+        <nav v-if="!detailLoading && attendeeRows.length > attendeePageSize" class="attendee-pagination" aria-label="Attendee pages">
+          <button type="button" aria-label="Previous page" :disabled="attendeePage <= 1" @click="attendeePage--"><AppIcon name="chevron-left" :size="16" /></button>
+          <span aria-current="page" :aria-label="`Page ${attendeePage} of ${attendeePageCount}`">{{ attendeePage }} / {{ attendeePageCount }}</span>
+          <button type="button" aria-label="Next page" :disabled="attendeePage >= attendeePageCount" @click="attendeePage++"><AppIcon name="chevron-right" :size="16" /></button>
+          <small>{{ (attendeePage - 1) * attendeePageSize + 1 }}–{{ Math.min(attendeePage * attendeePageSize, attendeeRows.length) }} of {{ attendeeRows.length }} · Excel and Print include all</small>
+        </nav>
+
+        <div v-if="!detailLoading && !attendeeRows.length && !detailError" class="event-empty-state">
           <div class="empty-icon"><AppIcon name="users" :size="22" /></div>
           <h3>{{ hasAttendeeFilters ? 'No attendees match these filters' : 'No attendees yet' }}</h3>
           <p>{{ hasAttendeeFilters ? 'Try a different name, email or code, or clear the filters.' : 'Attendee registrations for this event will appear here.' }}</p>
@@ -894,6 +970,14 @@ onMounted(loadReports)
   .att-count { margin-left: 0; }
   .reports-table-wrap { padding: 0 10px; }
 }
+/* Ten attendees per page on screen (Excel and Print include everyone). */
+.attendee-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; margin: 4px 18px 14px; }
+.attendee-pagination button, .attendee-pagination span { display: grid; place-items: center; min-width: 34px; height: 34px; padding: 0 10px; border: 1px solid #e2e9ef; border-radius: 7px; background: #fff; color: #60758a; font-variant-numeric: tabular-nums; }
+.attendee-pagination button { cursor: pointer; }
+.attendee-pagination button:disabled { color: #b5c1ca; cursor: default; }
+.attendee-pagination button:not(:disabled):hover { border-color: #a6dccb; color: #087a5e; }
+.attendee-pagination span { border-color: #0b7f62; background: #0b7f62; color: #fff; font-weight: 700; }
+.attendee-pagination small { flex-basis: 100%; color: #6f8295; font-size: .8rem; text-align: center; }
 .reports-day-select select { height: 38px; margin: 0; padding: 0 30px 0 12px; border: 1px solid #d2dfeb; border-radius: 8px; background: #fff; color: #16345f; font-size: .86rem; font-weight: 600; }
 .attendee-inline-error { margin: 0 22px 14px; }
 .checkin-pill { display: inline-block; padding: 5px 10px; border-radius: 999px; font-size: .62rem; font-weight: 700; }

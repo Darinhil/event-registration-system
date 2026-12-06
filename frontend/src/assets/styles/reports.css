@@ -18,7 +18,7 @@
 .rp-btn--text { min-height: 38px; padding: 0 8px; background: transparent; color: #086a51; }
 .rp-btn--text:hover { text-decoration: underline; }
 .rp-btn--sm { min-height: 36px; padding: 0 12px; border-radius: 9px; font-size: .86rem; }
-.rp-demographic-line { display: block; max-width: 250px; margin: 3px auto 0; color: #64748b; font-size: .72rem; line-height: 1.35; white-space: normal; }
+.rp-demographic-line { color: #64748b; font-size: .82rem; line-height: 1.4; white-space: normal; }
 
 .rp-alert { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 14px; border: 1px solid #f4d0cc; border-radius: 12px; background: #fff6f5; color: #b42318; font-weight: 600; }
 .rp-alert span { flex: 1 1 220px; }
@@ -51,9 +51,10 @@
 .rp-select.is-active { border-color: #0b9a76; background: #e8f7f2; }
 .rp-page .rp-select select { height: 100%; min-height: 0; margin: 0; padding: 0 28px 0 0; border: 0; background: transparent; box-shadow: none; color: #0f1c2e; font-size: .9rem; font-weight: 600; outline: 0; cursor: pointer; }
 
-.rp-table-wrap { position: relative; max-width: 100%; overflow-x: auto; border-top: 1px solid #eef2f6; }
+.rp-table-wrap { position: relative; max-width: 100%; max-height: min(65vh, 560px); overflow: auto; overscroll-behavior: contain; border-top: 1px solid #eef2f6; }
+.rp-table-wrap:focus-visible { outline: 3px solid rgba(11, 127, 98, .22); outline-offset: -3px; }
 .rp-page .rp-table { width: 100%; min-width: 0; border-collapse: collapse; }
-.rp-page .rp-table th { padding: 10px 14px; border-bottom: 1px solid #eef2f6; background: #fafcfd; color: #6f8295; font-size: .74rem; font-weight: 700; letter-spacing: .05em; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.rp-page .rp-table th { position: sticky; top: 0; z-index: 1; padding: 10px 14px; border-bottom: 1px solid #eef2f6; background: #fafcfd; color: #6f8295; font-size: .74rem; font-weight: 700; letter-spacing: .05em; text-align: left; text-transform: uppercase; white-space: nowrap; }
 .rp-page .rp-table td { padding: 14px; border-bottom: 1px solid #eef2f6; color: #33475c; font-size: .9rem; vertical-align: middle; }
 .rp-page .rp-table th.rp-num, .rp-page .rp-table td.rp-num { text-align: right; }
 .rp-table tbody tr { cursor: pointer; transition: background-color .12s ease; }
@@ -121,9 +122,6 @@
   .rp-page .rp-table td[data-label]::before { display: block; margin-bottom: 2px; color: #6f8295; font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; content: attr(data-label); }
   .rp-num .rp-sub { justify-content: flex-start; }
   .rp-cell-event, .rp-cell-rate, .rp-cell-action, .rp-table td[data-label="Date"], .rp-table td[data-label="Status"] { grid-column: 1 / -1; min-width: 0; }
-  /* Registered carries the gender / age / nationality breakdown: give it the full card width. */
-  .rp-table td[data-label="Registered"] { grid-column: 1 / -1; }
-  .rp-demographic-line { max-width: none; margin: 3px 0 0; }
   .rp-cell-action .rp-btn { width: 100%; min-height: 44px; padding: 0 12px; }
   .rp-cell-action .rp-btn__label { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
   .rp-date { white-space: normal; }
