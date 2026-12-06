@@ -281,6 +281,27 @@ class AdminReportsTest extends TestCase
         $this->assertSame(['M' => 1, 'F' => 2, 'Other' => 1], $report['demographics']['gender']);
     }
 
+    public function test_the_registrant_list_pages_through_everyone_once_even_when_accounts_share_a_timestamp(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
+        $event = $this->event();
+        $this->freezeSecond();
+        // An import or a busy morning: 150 accounts created in the same second.
+        $registrations = collect(range(1, 150))->map(fn (int $i) => $this->register(User::factory()->create(['name' => "Bulk {$i}"]), $event, ['full_name' => "Bulk {$i}", 'registration_code' => "BULK-{$i}"]));
+
+        $codes = collect();
+        $page = 1;
+        do {
+            $response = $this->getJson("/api/admin/users?event_id={$event->id}&per_page=100&page={$page}")->assertOk();
+            $codes->push(...collect($response->json('data'))->flatMap(fn (array $user) => collect($user['registrations'])->pluck('registration_code')));
+        } while ($page++ < $response->json('last_page'));
+
+        $this->assertCount(150, $codes);
+        $this->assertCount(150, $codes->unique());
+        // Newest first, the latest account breaking the tie.
+        $this->assertSame($registrations->last()->registration_code, $codes->first());
+    }
+
     public function test_event_report_attendees_require_an_admin(): void
     {
         $event = $this->event();

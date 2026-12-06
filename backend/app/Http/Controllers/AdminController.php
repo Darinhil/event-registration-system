@@ -364,7 +364,9 @@ class AdminController extends Controller
                 ->orWhere('phone', 'like', "%{$search}%")))
             ->when($checkIn === 'in', fn ($query) => $query->whereHas('registrations', fn ($q) => $inScope($q)->whereHas('checkIn')))
             ->when($checkIn === 'out', fn ($query) => $query->whereHas('registrations', fn ($q) => $inScope($q)->whereDoesntHave('checkIn')))
-            ->latest()
+            // The id breaks ties: accounts created in the same second (an import, a busy morning) could otherwise
+            // change order between pages, so the registrant list and its exports would skip or repeat people.
+            ->latest()->latest('id')
             ->paginate(min(max((int) $request->query('per_page', 25), 1), 100));
         $page->getCollection()->each(fn (User $user) => $user->registrations->each(function (Registration $registration) use ($formFields): void {
             $registration->append_form_values($formFields);
@@ -377,7 +379,7 @@ class AdminController extends Controller
             'event_id' => $eventId > 0 ? $eventId : null,
         ]));
     }
-    public function checkIns(\Illuminate\Http\Request $request) { return CheckIn::query()->whereHas('registration.event', fn ($q) => $q->visibleTo($request->user()))->with(['registration:id,user_id,event_id,registration_code,full_name,email,phone', 'registration.user:id,name,email,phone', 'staff:id,name,email'])->latest('checked_in_at')->paginate(min(max((int) $request->query('per_page', 25), 1), 100)); }
+    public function checkIns(\Illuminate\Http\Request $request) { return CheckIn::query()->whereHas('registration.event', fn ($q) => $q->visibleTo($request->user()))->with(['registration:id,user_id,event_id,registration_code,full_name,email,phone', 'registration.user:id,name,email,phone', 'staff:id,name,email'])->latest('checked_in_at')->latest('id')->paginate(min(max((int) $request->query('per_page', 25), 1), 100)); }
 
     /**
      * Per-event check-in log + summary for the live check-in desk. Everyone registered is expected
