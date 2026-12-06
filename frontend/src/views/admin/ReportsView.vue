@@ -7,7 +7,7 @@ import { getEventReportAttendees, getReports } from '../../services/adminService
 import { requestErrorMessage } from '../../utils/apiError'
 import { formatDate } from '../../utils/formatDate'
 import { eventPhase, phaseLabels } from '../../utils/eventStats'
-import { checkInParts, dayLabel } from '../../utils/eventDays'
+import { checkInParts, dayLabel, formatDay } from '../../utils/eventDays'
 
 const route = useRoute()
 const router = useRouter()
@@ -57,10 +57,13 @@ const selectedEvent = ref(null)
 const detail = ref(null)
 const detailLoading = ref(false)
 const detailError = ref('')
-const attendeeFilter = ref('all')
 const attendeeSearch = ref('')
 // Each day of an event is registered for and attended separately; 'all' shows every day.
 const attendeeDay = ref(typeof route.query.day === 'string' ? route.query.day : 'all')
+// Who the list shows: 'all', 'any' (attended at least one day), 'every' (every event day), 'none' (no check-in)
+// or 'day:<date>' (checked in that day). Combines with the gender filter, the search and the day picker.
+const attendeeShow = ref(typeof route.query.show === 'string' ? route.query.show : 'all')
+const attendeeGender = ref(['male', 'female'].includes(route.query.gender) ? route.query.gender : 'all')
 const attendeePanel = ref(null)
 let detailRequest = 0
 
@@ -248,9 +251,12 @@ async function selectEvent(row, { scroll = true } = {}) {
   selectedEvent.value = row
   detail.value = null
   expandedId.value = null
-  attendeeFilter.value = 'all'
   attendeeSearch.value = ''
-  if (String(route.query.event) !== String(row.id)) attendeeDay.value = 'all'
+  if (String(route.query.event) !== String(row.id)) {
+    attendeeDay.value = 'all'
+    attendeeShow.value = 'all'
+    attendeeGender.value = 'all'
+  }
   router.replace({ query: { ...route.query, event: row.id } }).catch(() => {})
   const loadingList = loadAttendees()
   if (scroll) {
@@ -272,11 +278,12 @@ const closeAttendees = () => {
   selectedEvent.value = null
   detail.value = null
   expandedId.value = null
-  attendeeFilter.value = 'all'
   attendeeSearch.value = ''
   attendeeDay.value = 'all'
+  attendeeShow.value = 'all'
+  attendeeGender.value = 'all'
   detailLoading.value = false
-  router.replace({ query: { ...route.query, event: undefined, day: undefined } }).catch(() => {})
+  router.replace({ query: { ...route.query, event: undefined, day: undefined, show: undefined, gender: undefined } }).catch(() => {})
   nextTick(() => document.querySelector(`[data-report-action="${id}"]`)?.focus())
 }
 
@@ -284,23 +291,59 @@ const reportDays = computed(() => detail.value?.days || [])
 const multiDayReport = computed(() => reportDays.value.length > 1)
 const selectedReportDay = computed(() => reportDays.value.find((day) => day.date === attendeeDay.value) || null)
 // Writes the event too: route.query may not yet show an event selected in the same tick.
-watch(attendeeDay, (day) => { router.replace({ query: { ...route.query, event: selectedEvent.value?.id ?? undefined, day: day !== 'all' ? day : undefined } }).catch(() => {}) })
+watch([attendeeDay, attendeeShow, attendeeGender], ([day, show, gender]) => {
+  router.replace({ query: { ...route.query, event: selectedEvent.value?.id ?? undefined, day: day !== 'all' ? day : undefined, show: show !== 'all' ? show : undefined, gender: gender !== 'all' ? gender : undefined } }).catch(() => {})
+})
 // Everyone registers once and is expected every day. A person's status on a day is present,
 // absent once that day is over, or not yet; "All days" shows each day side by side.
-const statusWords = { present: 'Present', absent: 'Absent', not_yet: 'Not yet' }
+const statusWords = { present: 'Present', absent: 'Absent', not_yet: 'Not yet checked in' }
 const statusClass = { present: 'checked', absent: 'absent', not_yet: 'pending' }
 const combined = computed(() => attendeeDay.value === 'all' && multiDayReport.value)
 // The day shown in the single-day columns: the chosen day, or the event's only day.
 const shownDate = computed(() => attendeeDay.value !== 'all' ? attendeeDay.value : reportDays.value[0]?.date)
 const dayOf = (row, date = shownDate.value) => row.days?.[date] || { status: row.checked_in_at ? 'present' : 'not_yet', checked_in_at: row.checked_in_at, checked_in_by: row.checked_in_by }
-const presentAnyDay = (row) => Object.values(row.days || {}).some((day) => day.status === 'present') || Boolean(row.checked_in_at)
-const isPresent = (row) => combined.value ? presentAnyDay(row) : dayOf(row).status === 'present'
-const dayColumnLabel = (day) => `Day ${day.day_number}`
+const daysPresent = (row) => row.days_present ?? reportDays.value.filter((day) => dayOf(row, day.date).status === 'present').length
+const isPresent = (row) => combined.value ? daysPresent(row) > 0 : dayOf(row).status === 'present'
+// A check-in on a date outside the event's days (its dates were changed later) has no day number.
+const dayColumnLabel = (day) => day.day_number ? `Day ${day.day_number}` : formatDay(day.date)
+// "Attended every event day" counts the event's own days only.
+const eventDayList = computed(() => reportDays.value.filter((day) => day.day_number))
+
+// Gender as the server read it (column, else the form answer); a missing one is never counted as male or female.
+const genderWords = { male: 'Male', female: 'Female', other: 'Other' }
+const genderLabel = (value) => genderWords[value] || 'Not stated'
 
 const summary = computed(() => {
   const rows = detail.value?.attendees || []
   return { total: rows.length, checked_in: rows.filter(isPresent).length }
 })
+// Whole-event attendance from the server, whatever the filters.
+const stats = computed(() => detail.value?.attendance || null)
+const percent = (part, whole) => whole ? Math.round((part / whole) * 100) : 0
+const showMatches = {
+  all: () => true,
+  any: (row) => daysPresent(row) > 0,
+  every: (row) => eventDayList.value.length > 0 && eventDayList.value.every((day) => dayOf(row, day.date).status === 'present'),
+  none: (row) => daysPresent(row) === 0,
+}
+const matchesShow = (row, show = attendeeShow.value) => show.startsWith('day:') ? dayOf(row, show.slice(4)).status === 'present' : (showMatches[show] || showMatches.all)(row)
+const showOptions = computed(() => {
+  const rows = detail.value?.attendees || []
+  const option = (value, label) => ({ value, label: `${label} (${rows.filter((row) => matchesShow(row, value)).length})` })
+  return [
+    option('all', 'All participants'),
+    option('any', 'Attended at least one day'),
+    ...(eventDayList.value.length > 1 ? [option('every', 'Attended every event day')] : []),
+    ...reportDays.value.map((day) => option(`day:${day.date}`, `${dayColumnLabel(day)} checked in`)),
+    option('none', 'Not checked in on any day'),
+  ]
+})
+// A filter left in the URL for a day this event doesn't have shows everyone.
+watch(reportDays, (days) => {
+  if (attendeeShow.value.startsWith('day:') && !days.some((day) => `day:${day.date}` === attendeeShow.value)) attendeeShow.value = 'all'
+})
+const hasAttendeeFilters = computed(() => attendeeShow.value !== 'all' || attendeeGender.value !== 'all' || Boolean(attendeeSearch.value.trim()))
+const clearAttendeeFilters = () => { attendeeShow.value = 'all'; attendeeGender.value = 'all'; attendeeSearch.value = '' }
 const expandedId = ref(null)
 const toggleProfile = (row) => { expandedId.value = expandedId.value === row.id ? null : row.id }
 const initials = (name) => String(name || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'
@@ -311,60 +354,60 @@ const hasProfileData = (row) => profileEntries(row).length > 0 || formEntries(ro
 
 const attendeeRows = computed(() => {
   const query = attendeeSearch.value.trim().toLowerCase()
-  return (detail.value?.attendees || []).filter((row) => {
-    const matchesSegment = attendeeFilter.value === 'all' || (attendeeFilter.value === 'in' ? isPresent(row) : !isPresent(row))
-    const matchesQuery = !query || `${row.name} ${row.email} ${row.phone} ${row.registration_code}`.toLowerCase().includes(query)
-    return matchesSegment && matchesQuery
-  })
+  return (detail.value?.attendees || []).filter((row) => matchesShow(row)
+    && (attendeeGender.value === 'all' || row.gender === attendeeGender.value)
+    && (!query || `${row.name} ${row.email} ${row.phone} ${row.registration_code}`.toLowerCase().includes(query)))
 })
 
-const segmentMeta = computed(() => ({
-  all: { label: 'all attendees', file: 'all', short: 'All' },
-  in: { label: 'present attendees', file: 'present', short: 'Present' },
-  out: { label: 'not yet checked in', file: 'not-checked-in', short: 'Not-checked-in' },
-})[attendeeFilter.value])
-// What the Excel button exports: one day, or every day side by side.
-const exportScope = computed(() => combined.value ? 'Combined' : selectedReportDay.value && multiDayReport.value ? dayColumnLabel(selectedReportDay.value) : '')
+// The filters in words, for the export's summary sheet and file name.
+const filterDescription = computed(() => [
+  attendeeShow.value !== 'all' ? showOptions.value.find((option) => option.value === attendeeShow.value)?.label.replace(/ \(\d+\)$/, '') : '',
+  attendeeGender.value !== 'all' ? genderLabel(attendeeGender.value) : '',
+  attendeeSearch.value.trim() ? `search “${attendeeSearch.value.trim()}”` : '',
+].filter(Boolean).join(' · '))
 
+/** The filtered list with every day's status, plus a summary sheet of male/female attendance per day. */
 const exportAttendeesCsv = async () => {
-  const people = (row, index) => [index + 1, row.name, row.email || '', row.phone || '', row.registration_code || '']
-  let headers
-  let rows
-  let widths
-  if (combined.value) {
-    headers = ['No.', 'Name', 'Email', 'Phone', 'Registration Code', ...reportDays.value.flatMap((day) => [`${dayColumnLabel(day)} (${day.date}) Status`, `${dayColumnLabel(day)} Check-in Time`]), 'Days Present']
-    rows = attendeeRows.value.map((row, index) => [
-      ...people(row, index),
-      ...reportDays.value.flatMap((day) => [statusWords[dayOf(row, day.date).status], checkInParts(dayOf(row, day.date).checked_in_at).time]),
-      reportDays.value.filter((day) => dayOf(row, day.date).status === 'present').length,
-    ])
-    widths = [{ wch: 5 }, { wch: 26 }, { wch: 28 }, { wch: 16 }, { wch: 28 }, ...reportDays.value.flatMap(() => [{ wch: 24 }, { wch: 20 }]), { wch: 13 }]
-  } else {
-    const day = reportDays.value.find((item) => item.date === shownDate.value)
-    headers = ['No.', 'Name', 'Email', 'Phone', 'Registration Code', 'Date', 'Day', 'Status', 'Check-in Date', 'Check-in Time', 'Checked In By']
-    rows = attendeeRows.value.map((row, index) => {
-      const attendance = dayOf(row)
-      return [
-        ...people(row, index),
-        shownDate.value || '',
-        day?.day_number ? dayColumnLabel(day) : '',
-        statusWords[attendance.status],
-        checkInParts(attendance.checked_in_at).date,
-        checkInParts(attendance.checked_in_at).time,
-        attendance.checked_in_at ? (attendance.checked_in_by || 'Self check-in') : '',
-      ]
-    })
-    widths = [{ wch: 5 }, { wch: 26 }, { wch: 28 }, { wch: 16 }, { wch: 28 }, { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 15 }, { wch: 13 }, { wch: 16 }]
-  }
+  const days = reportDays.value
+  const headers = ['No.', 'Name', 'Gender', 'Phone', 'Email', 'Registration Code', ...days.flatMap((day) => [`${dayColumnLabel(day)} (${day.date})`, `${dayColumnLabel(day)} Check-in Time`]), 'Days Attended']
+  const rows = attendeeRows.value.map((row, index) => [
+    index + 1, row.name || '', genderLabel(row.gender), row.phone || '', row.email || '', row.registration_code || '',
+    ...days.flatMap((day) => [statusWords[dayOf(row, day.date).status], checkInParts(dayOf(row, day.date).checked_in_at).time]),
+    daysPresent(row),
+  ])
+  const widths = [{ wch: 5 }, { wch: 26 }, { wch: 11 }, { wch: 16 }, { wch: 28 }, { wch: 24 }, ...days.flatMap(() => [{ wch: 20 }, { wch: 16 }]), { wch: 13 }]
+  const total = stats.value || {}
+  const summaryRows = [
+    ['Event', selectedEvent.value?.name || ''],
+    ['Exported', new Date().toLocaleString()],
+    ['Attendees in this file', `${rows.length}${filterDescription.value ? ` (${filterDescription.value})` : ' (everyone)'}`],
+    [],
+    ['Whole event', ''],
+    ['Registered', total.registered ?? ''],
+    ['Attended at least one day (unique)', total.attended ?? ''],
+    ['Total check-ins (all days)', total.check_ins ?? ''],
+    ['Male attended', `${total.male_attended ?? 0} of ${total.male_registered ?? 0} registered`],
+    ['Female attended', `${total.female_attended ?? 0} of ${total.female_registered ?? 0} registered`],
+    ['Gender not stated / other (registered)', `${total.unknown_registered ?? 0} / ${total.other_registered ?? 0}`],
+    [],
+    ['Daily attendance', ...days.map((day) => `${dayColumnLabel(day)} (${day.date})`)],
+    ['Registered', ...days.map((day) => day.registered)],
+    ['Male present', ...days.map((day) => day.male_present ?? '')],
+    ['Female present', ...days.map((day) => day.female_present ?? '')],
+    ['Total present', ...days.map((day) => day.present)],
+    ['Absent', ...days.map((day) => day.is_past ? day.absent : 'Day not over')],
+    ['Not yet checked in', ...days.map((day) => day.not_yet)],
+    ['Attendance rate %', ...days.map((day) => day.rate)],
+  ]
   const slug = String(selectedEvent.value?.name || `event-${selectedEvent.value?.id}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  const scope = combined.value ? 'combined' : multiDayReport.value && selectedReportDay.value ? `day-${selectedReportDay.value.day_number}-${selectedReportDay.value.date}` : 'attendance'
+  const scope = hasAttendeeFilters.value ? 'filtered' : 'all'
   try {
-    await saveXlsx(headers, rows, `${slug}-${scope}-${segmentMeta.value.file}-${today()}`, 'Attendance', widths, multiDayReport.value ? [{
-      name: 'Daily Summary',
-      headers: ['Date', 'Day', 'Registered', 'Present', 'Absent', 'Not Yet Checked In', 'Attendance Rate %'],
-      rows: reportDays.value.map((day) => [day.date, dayColumnLabel(day), day.registered, day.present, day.absent, day.not_yet, day.rate]),
-      widths: [{ wch: 12 }, { wch: 8 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 19 }, { wch: 17 }],
-    }] : [])
+    await saveXlsx(headers, rows, `${slug}-attendance-${scope}-${today()}`, 'Attendees', widths, [{
+      name: 'Summary',
+      headers: ['Attendance summary', ''],
+      rows: summaryRows,
+      widths: [{ wch: 36 }, ...days.map(() => ({ wch: 20 })), { wch: 20 }],
+    }])
     flash(`Exported ${rows.length} ${rows.length === 1 ? 'attendee' : 'attendees'} to Excel.`)
   } catch {
     detailError.value = 'The Excel file couldn’t be created. Please try again.'
@@ -377,11 +420,13 @@ const printAttendees = () => {
   if (!popup) { detailError.value = 'Allow pop-ups to print this report.'; return }
   const dayText = combined.value ? 'All days' : selectedReportDay.value && multiDayReport.value ? dayLabel(selectedReportDay.value, { year: true }) : ''
   const cell = (attendance) => `${statusWords[attendance.status]}${attendance.checked_in_at ? ` · ${escapeHtml(checkInParts(attendance.checked_in_at).time)}` : ''}`
-  const head = combined.value ? reportDays.value.map((day) => `<th>${escapeHtml(dayLabel(day))}</th>`).join('') : '<th>Status</th><th>Check-in date</th><th>Check-in time</th>'
-  const rows = attendeeRows.value.map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(row.name)}</td>${combined.value
-    ? reportDays.value.map((day) => `<td>${cell(dayOf(row, day.date))}</td>`).join('')
+  const head = combined.value ? `${reportDays.value.map((day) => `<th>${escapeHtml(dayLabel(day))}</th>`).join('')}<th>Days</th>` : '<th>Status</th><th>Check-in date</th><th>Check-in time</th>'
+  const rows = attendeeRows.value.map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(row.name)}</td><td>${escapeHtml(genderLabel(row.gender))}</td>${combined.value
+    ? `${reportDays.value.map((day) => `<td>${cell(dayOf(row, day.date))}</td>`).join('')}<td>${daysPresent(row)}</td>`
     : `<td>${statusWords[dayOf(row).status]}</td><td>${escapeHtml(checkInParts(dayOf(row).checked_in_at).date)}</td><td>${escapeHtml(checkInParts(dayOf(row).checked_in_at).time)}</td>`}</tr>`).join('')
-  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Attendance report</title><style>body{font:14px Arial,sans-serif;color:#152238;padding:24px}h1{font-size:22px;margin:0}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:8px 10px;text-align:left;border:1px solid #dbe3ec}th{background:#f1f5f9}@media print{body{padding:0}tr{break-inside:avoid}}</style></head><body><h1>${escapeHtml(selectedEvent.value?.name)} — attendance</h1><p>${escapeHtml(dayText)}${dayText ? ' · ' : ''}${summary.value.total} registered · ${summary.value.checked_in} present</p><table><thead><tr><th>#</th><th>Participant</th>${head}</tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}<\/script></body></html>`)
+  const totals = stats.value ? ` · Event: ${stats.value.attended} of ${stats.value.registered} attended (male ${stats.value.male_attended}, female ${stats.value.female_attended}) · ${stats.value.check_ins} check-ins` : ''
+  const filters = filterDescription.value ? ` · Showing: ${escapeHtml(filterDescription.value)}` : ''
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Attendance report</title><style>body{font:14px Arial,sans-serif;color:#152238;padding:24px}h1{font-size:22px;margin:0}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:8px 10px;text-align:left;border:1px solid #dbe3ec}th{background:#f1f5f9}@media print{body{padding:0}tr{break-inside:avoid}}</style></head><body><h1>${escapeHtml(selectedEvent.value?.name)} — attendance</h1><p>${escapeHtml(dayText)}${dayText ? ' · ' : ''}${attendeeRows.value.length} listed${filters}${totals}</p><table><thead><tr><th>#</th><th>Participant</th><th>Gender</th>${head}</tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}<\/script></body></html>`)
   popup.document.close()
 }
 
@@ -525,7 +570,7 @@ onMounted(loadReports)
           <div>
             <p class="admin-eyebrow">Attendee report</p>
             <h2 id="rp-attendees-title">{{ selectedEvent.name }}</h2>
-            <p v-if="detail && !detailLoading"><template v-if="selectedReportDay && multiDayReport">{{ dayLabel(selectedReportDay, { year: true }) }} · </template><template v-else-if="combined">All days · </template>{{ summary.checked_in }} {{ combined ? 'attended at least one day' : 'present' }} · {{ summary.total }} registered</p>
+            <p v-if="detail && !detailLoading"><template v-if="selectedReportDay && multiDayReport">{{ dayLabel(selectedReportDay, { year: true }) }} · </template><template v-else-if="combined">All days · </template>{{ summary.checked_in }} {{ combined ? 'attended at least one day' : 'present' }} · {{ summary.total }} registered<template v-if="hasAttendeeFilters"> · {{ attendeeRows.length }} shown</template></p>
           </div>
           <div class="reports-tools">
             <label class="reports-search">
@@ -539,38 +584,100 @@ onMounted(loadReports)
                 <option v-for="day in reportDays" :key="day.date" :value="day.date">{{ dayLabel(day) }}</option>
               </select>
             </label>
-            <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm rp-btn--excel" :disabled="detailLoading || !attendeeRows.length" :title="`Export ${exportScope ? `${exportScope.toLowerCase()} ` : ''}attendance to Excel`" :aria-label="`Export ${exportScope ? `${exportScope.toLowerCase()} ` : ''}attendance to Excel`" @click="exportAttendeesCsv"><AppIcon name="file-spreadsheet" :size="18" />Excel</button>
+            <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm rp-btn--excel" :disabled="detailLoading || !attendeeRows.length" :title="hasAttendeeFilters ? 'Export the filtered attendees, every day, with a summary sheet' : 'Export all attendees, every day, with a summary sheet'" :aria-label="`Export ${hasAttendeeFilters ? 'filtered ' : ''}attendance to Excel`" @click="exportAttendeesCsv"><AppIcon name="file-spreadsheet" :size="18" />Excel</button>
             <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm" :disabled="detailLoading || !attendeeRows.length" title="Print the list as shown, or save it as PDF" @click="printAttendees"><AppIcon name="file-text" :size="16" />Print</button>
             <button type="button" class="attendee-close" aria-label="Close attendee report" @click="closeAttendees"><AppIcon name="x" :size="18" /></button>
           </div>
         </header>
 
-        <div v-if="multiDayReport && !detailLoading" class="daily-cards" role="group" aria-label="Daily attendance">
-          <button v-for="day in reportDays" :key="day.date" type="button" class="daily-card" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" @click="attendeeDay = attendeeDay === day.date ? 'all' : day.date">
-            <strong>{{ dayLabel(day) }}<small v-if="day.is_today">Today</small></strong>
-            <span><b>{{ day.registered }}</b> registered</span>
-            <span class="is-in"><b>{{ day.present }}</b> present</span>
-            <span v-if="day.is_past" class="is-absent"><b>{{ day.absent }}</b> absent</span>
-            <span v-else><b>{{ day.not_yet }}</b> not yet checked in</span>
-          </button>
-        </div>
+        <!-- Whole-event attendance: unique people and total check-ins are counted separately. -->
+        <dl v-if="stats && !detailLoading" class="att-summary" aria-label="Attendance summary">
+          <div class="att-stat">
+            <dt>Registered</dt>
+            <dd>{{ stats.registered.toLocaleString() }}</dd>
+            <p>{{ stats.male_registered }} male · {{ stats.female_registered }} female<template v-if="stats.unknown_registered + stats.other_registered"> · {{ stats.unknown_registered + stats.other_registered }} other / not stated</template></p>
+          </div>
+          <div class="att-stat att-stat--in">
+            <dt>Attended</dt>
+            <dd>{{ stats.attended.toLocaleString() }}</dd>
+            <p>{{ percent(stats.attended, stats.registered) }}% · came at least one day</p>
+          </div>
+          <div class="att-stat">
+            <dt>Total check-ins</dt>
+            <dd>{{ stats.check_ins.toLocaleString() }}</dd>
+            <p>across {{ stats.days }} {{ stats.days === 1 ? 'day' : 'days' }} · one per person per day</p>
+          </div>
+          <div class="att-stat att-stat--male">
+            <dt><i aria-hidden="true" />Male attended</dt>
+            <dd>{{ stats.male_attended.toLocaleString() }}</dd>
+            <p>of {{ stats.male_registered }} registered · {{ percent(stats.male_attended, stats.male_registered) }}%</p>
+            <span class="att-meter" role="presentation"><span :style="{ width: `${percent(stats.male_attended, stats.male_registered)}%` }" /></span>
+          </div>
+          <div class="att-stat att-stat--female">
+            <dt><i aria-hidden="true" />Female attended</dt>
+            <dd>{{ stats.female_attended.toLocaleString() }}</dd>
+            <p>of {{ stats.female_registered }} registered · {{ percent(stats.female_attended, stats.female_registered) }}%</p>
+            <span class="att-meter" role="presentation"><span :style="{ width: `${percent(stats.female_attended, stats.female_registered)}%` }" /></span>
+          </div>
+        </dl>
 
-        <div class="attendee-tabs" role="group" aria-label="Check-in segments">
-          <button type="button" :aria-pressed="attendeeFilter === 'all'" :class="{ active: attendeeFilter === 'all' }" @click="attendeeFilter = 'all'">All ({{ summary.total }})</button>
-          <button type="button" :aria-pressed="attendeeFilter === 'in'" :class="{ active: attendeeFilter === 'in' }" @click="attendeeFilter = 'in'">Present ({{ summary.checked_in }})</button>        </div>
+        <!-- One column per event day; select a day to show only that day's check-ins below. -->
+        <section v-if="reportDays.length && !detailLoading" class="att-daily" aria-labelledby="att-daily-title">
+          <h3 id="att-daily-title">Daily attendance</h3>
+          <div class="att-daily__wrap">
+            <table class="att-daily__table">
+              <thead>
+                <tr>
+                  <th scope="col">Attendance</th>
+                  <th v-for="day in reportDays" :key="day.date" scope="col">
+                    <button type="button" class="att-day-btn" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" :title="attendeeDay === day.date ? 'Show all days' : `Show only ${dayLabel(day)}`" @click="attendeeDay = attendeeDay === day.date ? 'all' : day.date">
+                      <strong>{{ dayColumnLabel(day) }}<small v-if="day.is_today">Today</small></strong>
+                      <span>{{ formatDay(day.date, { year: true }) }}</span>
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><th scope="row">Registered</th><td v-for="day in reportDays" :key="day.date">{{ day.registered }}</td></tr>
+                <tr class="is-male"><th scope="row"><i aria-hidden="true" />Male present</th><td v-for="day in reportDays" :key="day.date">{{ day.male_present ?? '—' }}</td></tr>
+                <tr class="is-female"><th scope="row"><i aria-hidden="true" />Female present</th><td v-for="day in reportDays" :key="day.date">{{ day.female_present ?? '—' }}</td></tr>
+                <tr class="is-total"><th scope="row">Total present</th><td v-for="day in reportDays" :key="day.date">{{ day.present }}<small>{{ day.rate }}%</small></td></tr>
+                <tr><th scope="row">Absent / not yet</th><td v-for="day in reportDays" :key="day.date"><span v-if="day.is_past" class="is-absent">{{ day.absent }} absent</span><span v-else class="is-pending">{{ day.not_yet }} not yet</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div v-if="detail && !detailLoading" class="att-filters" role="group" aria-label="Filter attendees">
+          <label class="att-filter" :class="{ 'is-active': attendeeShow !== 'all' }">
+            <span>Show</span>
+            <select v-model="attendeeShow" aria-label="Filter by attendance">
+              <option v-for="option in showOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+            </select>
+          </label>
+          <div class="att-gender" role="group" aria-label="Filter by gender">
+            <button v-for="option in [{ value: 'all', label: 'All genders' }, { value: 'male', label: 'Male' }, { value: 'female', label: 'Female' }]" :key="option.value" type="button" :class="[`is-${option.value}`, { active: attendeeGender === option.value }]" :aria-pressed="attendeeGender === option.value" @click="attendeeGender = option.value">{{ option.label }}</button>
+          </div>
+          <button v-if="hasAttendeeFilters" type="button" class="rp-btn rp-btn--text" @click="clearAttendeeFilters"><AppIcon name="filter-x" :size="16" />Clear filters</button>
+          <span class="att-count" aria-live="polite">{{ attendeeRows.length }} of {{ summary.total }} shown</span>
+        </div>
 
         <p v-if="detailError" class="inline-error attendee-inline-error" role="alert">{{ detailError }} <button type="button" @click="loadAttendees">Retry</button></p>
 
         <div v-if="detailLoading" class="dynamic-loading" role="status">Loading attendees…</div>
 
         <div v-else-if="attendeeRows.length" class="reports-table-wrap">
-          <table>
+          <table class="att-table">
             <thead>
               <tr>
                 <th scope="col">Attendee</th>
+                <th scope="col">Gender</th>
                 <th scope="col">Contact</th>
                 <th scope="col">Code</th>
-                <template v-if="combined"><th v-for="day in reportDays" :key="day.date" scope="col">{{ dayLabel(day) }}</th></template>
+                <template v-if="combined">
+                  <th v-for="day in reportDays" :key="day.date" scope="col">{{ dayColumnLabel(day) }}<small>{{ formatDay(day.date) }}</small></th>
+                  <th scope="col" class="rp-num">Days</th>
+                </template>
                 <template v-else>
                   <th scope="col">Status</th>
                   <th scope="col">Checked in at</th>
@@ -588,13 +695,15 @@ onMounted(loadReports)
                       <strong>{{ row.name || 'Unnamed attendee' }}</strong>
                     </div>
                   </td>
-                  <td>{{ row.email || '—' }}<small v-if="row.phone">{{ row.phone }}</small></td>
-                  <td>{{ row.registration_code || row.id }}</td>
+                  <td><span class="gender-tag" :class="`is-${row.gender || 'unknown'}`">{{ genderLabel(row.gender) }}</span></td>
+                  <td>{{ row.phone || '—' }}<small v-if="row.email">{{ row.email }}</small></td>
+                  <td class="att-code">{{ row.registration_code || row.id }}</td>
                   <template v-if="combined">
                     <td v-for="day in reportDays" :key="day.date">
                       <span class="checkin-pill" :class="statusClass[dayOf(row, day.date).status]">{{ statusWords[dayOf(row, day.date).status] }}</span>
                       <small v-if="dayOf(row, day.date).checked_in_at">{{ checkInParts(dayOf(row, day.date).checked_in_at).time }}</small>
                     </td>
+                    <td class="rp-num"><strong>{{ daysPresent(row) }}</strong><small>of {{ eventDayList.length || reportDays.length }}</small></td>
                   </template>
                   <template v-else>
                     <td><span class="checkin-pill" :class="statusClass[dayOf(row).status]">{{ statusWords[dayOf(row).status] }}</span></td>
@@ -604,7 +713,7 @@ onMounted(loadReports)
                   <td class="attendee-expand-cell"><button type="button" class="attendee-expand-btn" :aria-expanded="expandedId === row.id" :aria-label="`${expandedId === row.id ? 'Hide' : 'Show'} details for ${row.name || 'attendee'}`" @click.stop="toggleProfile(row)"><AppIcon :name="expandedId === row.id ? 'chevron-down' : 'chevron-right'" :size="16" /></button></td>
                 </tr>
                 <tr v-if="expandedId === row.id" class="attendee-profile-row">
-                  <td :colspan="combined ? 4 + reportDays.length : 7">
+                  <td :colspan="combined ? 6 + reportDays.length : 8">
                     <div class="attendee-profile">
                       <aside class="profile-id-card">
                         <span class="profile-avatar-lg" :style="{ '--avatar-hue': avatarHue(row.name) }">{{ initials(row.name) }}</span>
@@ -620,6 +729,7 @@ onMounted(loadReports)
                           <dl>
                             <div><dt>Email</dt><dd>{{ row.email || '—' }}</dd></div>
                             <div><dt>Phone</dt><dd>{{ row.phone || '—' }}</dd></div>
+                            <div><dt>Gender</dt><dd>{{ genderLabel(row.gender) }}</dd></div>
                             <div v-if="row.checked_in_at"><dt>Checked in by</dt><dd>{{ row.checked_in_by || 'Self check-in' }}</dd></div>
                           </dl>
                         </section>
@@ -647,8 +757,9 @@ onMounted(loadReports)
 
         <div v-else-if="!detailError" class="event-empty-state">
           <div class="empty-icon"><AppIcon name="users" :size="22" /></div>
-          <h3>{{ attendeeSearch ? 'No matching attendees' : attendeeFilter === 'in' ? 'No check-ins yet' : attendeeFilter === 'out' ? 'Everyone has checked in' : 'No attendees yet' }}</h3>
-          <p>{{ attendeeSearch ? 'Try a different name, email, or code.' : 'Attendee registrations for this event will appear here.' }}</p>
+          <h3>{{ hasAttendeeFilters ? 'No attendees match these filters' : 'No attendees yet' }}</h3>
+          <p>{{ hasAttendeeFilters ? 'Try a different name, email or code, or clear the filters.' : 'Attendee registrations for this event will appear here.' }}</p>
+          <button v-if="hasAttendeeFilters" type="button" class="rp-btn rp-btn--secondary" @click="clearAttendeeFilters"><AppIcon name="filter-x" :size="16" />Clear filters</button>
         </div>
       </article>
 
@@ -702,19 +813,88 @@ onMounted(loadReports)
 .reports-rate-track span.mid { background: #d77911; }
 .reports-rate-track span.low { background: #db5360; }
 .reports-rate b { color: #16345f; font-size: .72rem; }
-.attendee-tabs { display: flex; gap: 8px; margin: 4px 22px 14px; }
-.daily-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 4px 22px 14px; }
-.daily-card { display: grid; gap: 3px; margin: 0; padding: 12px 14px; border: 1px solid #dce8f4; border-radius: 10px; background: #fff; color: #526e97; font-size: .8rem; text-align: left; cursor: pointer; }
-.daily-card strong { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; color: #0f1c2e; font-size: .88rem; }
-.daily-card strong small { padding: 2px 8px; border-radius: 999px; background: #e3f6ee; color: #08704f; font-size: .68rem; }
-.daily-card b { color: #0f1c2e; }
-.daily-card .is-in b { color: #08704f; }
-.daily-card .is-absent b { color: #b42318; }
-.daily-card:hover { border-color: #a6dccb; }
-.daily-card.active { border-color: #0b7f62; background: #ecf8f4; }
+/* Attendance summary, daily breakdown and filters. Male and female each have one colour throughout. */
+.attendee-report-panel { --male: #2563a8; --male-bg: #e8f0fa; --female: #b8336a; --female-bg: #fbeaf1; }
+.att-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 4px 22px 16px; }
+.att-stat { display: grid; align-content: start; gap: 2px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid #e3eaf0; border-radius: 12px; background: #fbfcfd; }
+.att-stat dt { display: flex; align-items: center; gap: 6px; color: #5f7286; font-size: .8rem; font-weight: 700; }
+.att-stat dt i { width: 9px; height: 9px; border-radius: 50%; }
+.att-stat dd { margin: 0; color: #0f1c2e; font-size: 1.55rem; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.att-stat p { margin: 0; color: #6f8295; font-size: .78rem; line-height: 1.35; }
+.att-stat--in { border-color: #cdebdf; background: #f3fbf8; }
+.att-stat--in dd { color: #087a5e; }
+.att-stat--male dt i { background: var(--male); }
+.att-stat--male dd { color: var(--male); }
+.att-stat--female dt i { background: var(--female); }
+.att-stat--female dd { color: var(--female); }
+.att-meter { display: block; height: 6px; margin-top: 6px; overflow: hidden; border-radius: 999px; background: #e3eaf0; }
+.att-meter span { display: block; height: 100%; border-radius: inherit; transition: width .3s ease; }
+.att-stat--male .att-meter span { background: var(--male); }
+.att-stat--female .att-meter span { background: var(--female); }
+.att-daily { margin: 0 22px 16px; }
+.att-daily h3 { margin: 0 0 8px; color: #0f1c2e; font-size: .95rem; }
+.att-daily__wrap { overflow-x: auto; border: 1px solid #e3eaf0; border-radius: 12px; }
+.att-daily__table { width: 100%; min-width: 0; border-collapse: collapse; font-size: .86rem; }
+.att-daily__table th, .att-daily__table td { padding: 9px 12px; border-bottom: 1px solid #eef2f6; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.att-daily__table tr:last-child th, .att-daily__table tr:last-child td { border-bottom: 0; }
+.att-daily__table thead th { padding: 6px 8px; background: #fafcfd; vertical-align: bottom; }
+.att-daily__table tbody th { position: sticky; left: 0; background: #fff; color: #33475c; font-weight: 700; text-align: left; }
+.att-daily__table thead th:first-child { position: sticky; left: 0; z-index: 1; color: #6f8295; font-size: .74rem; text-align: left; text-transform: uppercase; letter-spacing: .05em; }
+.att-daily__table tbody th i { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; }
+.att-daily__table td { color: #33475c; }
+.att-daily__table td small { margin-left: 6px; color: #6f8295; font-size: .74rem; }
+.att-daily__table .is-male th i { background: var(--male); }
+.att-daily__table .is-male td { color: var(--male); font-weight: 700; }
+.att-daily__table .is-female th i { background: var(--female); }
+.att-daily__table .is-female td { color: var(--female); font-weight: 700; }
+.att-daily__table .is-total th, .att-daily__table .is-total td { background: #f3fbf8; color: #087a5e; font-weight: 800; }
+.att-daily__table .is-absent { color: #b42318; font-weight: 700; }
+.att-daily__table .is-pending { color: #8a5a06; font-weight: 700; }
+.att-day-btn { display: grid; justify-items: end; gap: 1px; width: 100%; margin: 0; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: #6f8295; font-size: .74rem; font-weight: 600; cursor: pointer; }
+.att-day-btn strong { display: flex; align-items: center; gap: 6px; color: #0f1c2e; font-size: .86rem; }
+.att-day-btn strong small { padding: 1px 7px; border-radius: 999px; background: #e3f6ee; color: #08704f; font-size: .68rem; }
+.att-day-btn:hover { border-color: #a6dccb; background: #f3fbf8; }
+.att-day-btn.active { border-color: #0b7f62; background: #ecf8f4; }
+.att-day-btn:focus-visible, .att-gender button:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
+.att-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 22px 14px; }
+.att-filter { display: flex; align-items: center; gap: 8px; color: #5f7286; font-size: .82rem; font-weight: 700; }
+.att-filter select { height: 38px; margin: 0; padding: 0 30px 0 12px; border: 1px solid #d2dfeb; border-radius: 8px; background: #fff; color: #16345f; font-size: .86rem; font-weight: 600; }
+.att-filter.is-active select { border-color: #0b7f62; box-shadow: 0 0 0 2px rgba(11, 127, 98, .12); }
+.att-gender { display: inline-flex; padding: 3px; border: 1px solid #dce8f4; border-radius: 999px; background: #fff; }
+.att-gender button { margin: 0; min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: #526e97; font-size: .82rem; font-weight: 700; cursor: pointer; }
+.att-gender button.active { background: #ecf8f4; color: #0b7f62; }
+.att-gender button.is-male.active { background: var(--male-bg); color: var(--male); }
+.att-gender button.is-female.active { background: var(--female-bg); color: var(--female); }
+.att-count { margin-left: auto; color: #6f8295; font-size: .82rem; }
+.gender-tag { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #eef2f6; color: #5f7286; font-size: .76rem; font-weight: 700; white-space: nowrap; }
+.gender-tag.is-male { background: var(--male-bg); color: var(--male); }
+.gender-tag.is-female { background: var(--female-bg); color: var(--female); }
+.att-table th small { display: block; margin-top: 2px; color: #8295aa; font-size: .7rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.att-table .rp-num { text-align: right; }
+/* Codes are built from the event name and can be long: they wrap only at their hyphens, within a
+   width that keeps "REPORT-TEST-FORUM-040" to two lines instead of four. */
+.att-table td.att-code { min-width: 130px; max-width: 170px; font-size: .8rem; white-space: normal; overflow-wrap: normal; word-break: normal; }
+.attendee-report-panel .reports-table-wrap { padding-inline: 12px; }
+.att-table .attendee-name-cell strong { min-width: 110px; }
+/* Tighter cells so every day column fits beside the attendee on a laptop screen. */
+.att-table th, .att-table td { padding-inline: 9px; }
+/* The global pill capitalises every word; "Not yet checked in" reads better in sentence case. */
+.att-table .checkin-pill { padding: 4px 9px; gap: 6px; text-transform: none; }
+/* The attendee's name stays in view while the day columns scroll sideways. */
+.att-table th:first-child, .att-table td:first-child { position: sticky; left: 0; z-index: 1; background: #fff; }
+.att-table thead th:first-child { background: #fafcfd; }
+.attendee-row:hover td:first-child { background: #fafdff; }
+.attendee-row.is-expanded td:first-child { background: #f4f9ff; }
+@media (max-width: 1100px) { .att-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .att-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-inline: 14px; }
+  .att-daily, .att-filters { margin-inline: 14px; }
+  .att-filter { flex: 1 1 100%; }
+  .att-filter select { flex: 1; min-width: 0; }
+  .att-count { margin-left: 0; }
+  .reports-table-wrap { padding: 0 10px; }
+}
 .reports-day-select select { height: 38px; margin: 0; padding: 0 30px 0 12px; border: 1px solid #d2dfeb; border-radius: 8px; background: #fff; color: #16345f; font-size: .86rem; font-weight: 600; }
-.attendee-tabs button { margin: 0; padding: 8px 14px; border: 1px solid #dce8f4; border-radius: 999px; background: #fff; color: #526e97; font-size: .68rem; font-weight: 600; }
-.attendee-tabs button.active { border-color: #0b7f62; background: #ecf8f4; color: #0b7f62; }
 .attendee-inline-error { margin: 0 22px 14px; }
 .checkin-pill { display: inline-block; padding: 5px 10px; border-radius: 999px; font-size: .62rem; font-weight: 700; }
 .checkin-pill.checked { background: #d9f7e9; color: #0b9b63; }
@@ -754,7 +934,6 @@ onMounted(loadReports)
 .attendee-report-panel .reports-table-wrap td { font-size: .88rem; color: #33475c; vertical-align: middle; }
 .attendee-report-panel .reports-table-wrap td strong { font-size: .92rem; color: #0f1c2e; }
 .attendee-report-panel .reports-table-wrap td small { font-size: .8rem; color: #6f8295; }
-.attendee-tabs button { font-size: .84rem; min-height: 36px; }
 .checkin-pill { font-size: .76rem; }
 .checkin-pill.pending { color: #8a5a06; background: #fff4dc; }
 .checkin-pill.checked { color: #08704f; background: #e3f6ee; }
