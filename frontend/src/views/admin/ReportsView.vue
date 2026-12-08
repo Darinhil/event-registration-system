@@ -637,25 +637,22 @@ onMounted(loadReports)
 
       <div v-if="loading" class="rp-kpis" aria-busy="true"><div v-for="n in 4" :key="n" class="rp-kpi rp-skeleton" /></div>
       <dl v-else-if="!error" class="rp-kpis">
-        <div class="rp-kpi">
+        <!-- Just the numbers; the details are in each card's hover text. -->
+        <div class="rp-kpi" :title="`${totals.upcoming} upcoming · ${totals.ongoing} now · ${totals.ended} ended`">
           <dt><span class="rp-kpi__icon"><AppIcon name="calendar" :size="18" /></span>Events</dt>
           <dd>{{ totals.events.toLocaleString() }}</dd>
-          <p>{{ totals.upcoming }} upcoming · {{ totals.ongoing }} now · {{ totals.ended }} ended</p>
         </div>
-        <div class="rp-kpi">
+        <div class="rp-kpi" :title="`${totals.registrations.toLocaleString()} ${totals.registrations === 1 ? 'person' : 'people'}${totals.capacity ? ` · ${Math.round(totals.registrations / totals.capacity * 100)}% of ${totals.capacity.toLocaleString()} spots filled` : ''}`">
           <dt><span class="rp-kpi__icon"><AppIcon name="users" :size="18" /></span>Registered (all days)</dt>
           <dd>{{ totals.registered_all_days.toLocaleString() }}</dd>
-          <p :title="totals.capacity ? `${Math.round(totals.registrations / totals.capacity * 100)}% of ${totals.capacity.toLocaleString()} spots filled` : 'No capacity limits set'">{{ totals.registrations.toLocaleString() }} {{ totals.registrations === 1 ? 'person' : 'people' }}{{ totals.capacity ? ` · ${Math.round(totals.registrations / totals.capacity * 100)}% of ${totals.capacity.toLocaleString()} spots` : '' }}</p>
         </div>
-        <div class="rp-kpi rp-kpi--in">
+        <div class="rp-kpi rp-kpi--in" :title="`${totals.checked_in.toLocaleString()} ${totals.checked_in === 1 ? 'person' : 'people'}${totals.ended ? ` · ${totals.no_show.toLocaleString()} ${totals.no_show === 1 ? 'no-show' : 'no-shows'} at ended events` : ''}`">
           <dt><span class="rp-kpi__icon"><AppIcon name="user-check" :size="18" /></span>Check-ins (all days)</dt>
           <dd>{{ totals.check_ins.toLocaleString() }}</dd>
-          <p>{{ totals.checked_in.toLocaleString() }} {{ totals.checked_in === 1 ? 'person' : 'people' }} · {{ totals.ended ? `${totals.no_show.toLocaleString()} ${totals.no_show === 1 ? 'no-show' : 'no-shows'} at ended events` : 'no events ended yet' }}</p>
         </div>
-        <div class="rp-kpi" :class="overallRate !== null ? `rp-kpi--${rateTone(overallRate)}` : ''">
+        <div class="rp-kpi" :class="overallRate !== null ? `rp-kpi--${rateTone(overallRate)}` : ''" :title="overallRate === null ? 'No events have started yet' : `Checked in ÷ registered · ${totals.started} started ${totals.started === 1 ? 'event' : 'events'}`">
           <dt><span class="rp-kpi__icon"><AppIcon name="chart-pie" :size="18" /></span>Attendance rate</dt>
           <dd>{{ overallRate === null ? '—' : `${overallRate}%` }}</dd>
-          <p :title="'Checked in ÷ registered, counting only events that have started'">{{ overallRate === null ? 'No events have started yet' : `Checked in ÷ registered · ${totals.started} started ${totals.started === 1 ? 'event' : 'events'}` }}</p>
         </div>
       </dl>
 
