@@ -108,12 +108,17 @@ watch([searchQuery, statusFilter, timingFilter], () => {
   router.replace({ query }).catch(() => {})
 })
 
+// Check-ins over all of an event's days (Day 1 + Day 2 ...): someone who came twice counts twice.
+// `checked_in` stays the number of different people.
+const checkInsOf = (row) => row.days?.length ? row.days.reduce((total, day) => total + Number(day.present || 0), 0) : Number(row.checked_in || 0)
+
 // KPI totals use the same rows the table shows, so cards and table always reconcile.
 const totals = computed(() => filteredReports.value.reduce((sum, row) => {
   const registrations = Number(row.registrations || 0)
   const checkedIn = Number(row.checked_in || 0)
   const phase = phaseOf(row)
   return {
+    check_ins: sum.check_ins + checkInsOf(row),
     events: sum.events + 1,
     upcoming: sum.upcoming + (phase === 'upcoming' || phase === 'draft' || phase === 'unscheduled' ? 1 : 0),
     ongoing: sum.ongoing + (phase === 'ongoing' ? 1 : 0),
@@ -126,7 +131,7 @@ const totals = computed(() => filteredReports.value.reduce((sum, row) => {
     startedCheckedIn: sum.startedCheckedIn + (hasStarted(row) ? checkedIn : 0),
     started: sum.started + (hasStarted(row) ? 1 : 0),
   }
-}, { events: 0, upcoming: 0, ongoing: 0, ended: 0, registrations: 0, capacity: 0, checked_in: 0, no_show: 0, startedRegistrations: 0, startedCheckedIn: 0, started: 0 }))
+}, { check_ins: 0, events: 0, upcoming: 0, ongoing: 0, ended: 0, registrations: 0, capacity: 0, checked_in: 0, no_show: 0, startedRegistrations: 0, startedCheckedIn: 0, started: 0 }))
 // Attendance rate = checked in ÷ registered, for events that have started (future events would drag it to 0).
 const overallRate = computed(() => totals.value.startedRegistrations ? Math.round((totals.value.startedCheckedIn / totals.value.startedRegistrations) * 1000) / 10 : null)
 
@@ -160,7 +165,7 @@ const exportReport = async () => {
   exporting.value = true
   exportError.value = ''
   try {
-    const headers = ['No.', 'Event', 'Starts', 'Ends', 'Location', 'Status', 'Timing', 'Capacity', 'Registrations', 'Checked In', 'Not Checked In', 'No Show', 'Attendance Rate %']
+    const headers = ['No.', 'Event', 'Starts', 'Ends', 'Location', 'Status', 'Timing', 'Capacity', 'Registrations', 'Check-ins (All Days)', 'People Checked In', 'Not Checked In', 'No Show', 'Attendance Rate %']
     const rows = filteredReports.value.map((row, index) => [
       index + 1,
       row.name,
@@ -171,6 +176,7 @@ const exportReport = async () => {
       phaseLabels[phaseOf(row)],
       row.capacity ?? '',
       Number(row.registrations || 0),
+      checkInsOf(row),
       Number(row.checked_in || 0),
       Number(row.not_checked_in ?? Math.max(Number(row.registrations || 0) - Number(row.checked_in || 0), 0)),
       row.no_show ?? 'Not ended',
@@ -188,7 +194,7 @@ const exportReport = async () => {
       Number(day.rate || 0),
     ]))
     await saveXlsx(headers, rows, `event-reports${hasFilters.value ? '-filtered' : ''}-${today()}`, 'Event Reports', [
-      { wch: 5 }, { wch: 36 }, { wch: 20 }, { wch: 20 }, { wch: 30 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 13 }, { wch: 11 }, { wch: 14 }, { wch: 11 }, { wch: 17 },
+      { wch: 5 }, { wch: 36 }, { wch: 20 }, { wch: 20 }, { wch: 30 }, { wch: 12 }, { wch: 14 }, { wch: 10 }, { wch: 13 }, { wch: 19 }, { wch: 17 }, { wch: 14 }, { wch: 11 }, { wch: 17 },
     ], [{
       name: 'Daily Attendance',
       headers: ['Event', 'Date', 'Day', 'Registered', 'Present', 'Absent', 'Not Yet Checked In', 'Attendance Rate %'],
@@ -208,10 +214,10 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => 
 const eventsTable = () => ({
   title: 'Event reports',
   subtitle: `${filteredReports.value.length} ${filteredReports.value.length === 1 ? 'event' : 'events'} · ${hasFilters.value ? 'Filtered report' : 'All events'}`,
-  headers: ['Event', 'Status', 'Starts', 'Registered', 'Checked in', 'No-show', 'Attendance'],
+  headers: ['Event', 'Status', 'Starts', 'Registered', 'Check-ins (all days)', 'No-show', 'Attendance'],
   rows: filteredReports.value.map((row) => [
     row.name, `${statusLabel(row.status)} · ${phaseLabels[phaseOf(row)]}`, excelDate(row.starts_at),
-    Number(row.registrations || 0), Number(row.checked_in || 0), row.no_show == null ? 'Not ended' : Number(row.no_show),
+    Number(row.registrations || 0), checkInsOf(row), row.no_show == null ? 'Not ended' : Number(row.no_show),
     hasStarted(row) ? `${Number(row.attendance_rate || 0)}%` : 'Not started',
   ]),
 })
@@ -638,9 +644,9 @@ onMounted(loadReports)
           <p>{{ totals.capacity ? `${Math.round(totals.registrations / totals.capacity * 100)}% of ${totals.capacity.toLocaleString()} spots filled` : 'No capacity limits set' }}</p>
         </div>
         <div class="rp-kpi rp-kpi--in">
-          <dt><span class="rp-kpi__icon"><AppIcon name="user-check" :size="18" /></span>Checked in</dt>
-          <dd>{{ totals.checked_in.toLocaleString() }}</dd>
-          <p>{{ totals.ended ? `${totals.no_show.toLocaleString()} ${totals.no_show === 1 ? 'no-show' : 'no-shows'} at ended events` : 'No events have ended yet' }}</p>
+          <dt><span class="rp-kpi__icon"><AppIcon name="user-check" :size="18" /></span>Check-ins (all days)</dt>
+          <dd>{{ totals.check_ins.toLocaleString() }}</dd>
+          <p>{{ totals.checked_in.toLocaleString() }} {{ totals.checked_in === 1 ? 'person' : 'people' }} · {{ totals.ended ? `${totals.no_show.toLocaleString()} ${totals.no_show === 1 ? 'no-show' : 'no-shows'} at ended events` : 'no events ended yet' }}</p>
         </div>
         <div class="rp-kpi" :class="overallRate !== null ? `rp-kpi--${rateTone(overallRate)}` : ''">
           <dt><span class="rp-kpi__icon"><AppIcon name="chart-pie" :size="18" /></span>Attendance rate</dt>
@@ -698,7 +704,7 @@ onMounted(loadReports)
                 <th scope="col">Event</th>
                 <th scope="col">Status</th>
                 <th scope="col" class="rp-num">Registered</th>
-                <th scope="col" class="rp-num">Checked in</th>
+                <th scope="col" class="rp-num"><span title="All days added up: someone who came on two days counts twice">Check-ins</span></th>
                 <th scope="col" class="rp-num"><span title="Registered but not checked in, counted once the event has ended">No-show</span></th>
                 <th scope="col"><span class="sr-only">Actions</span></th>
               </tr>
@@ -717,8 +723,8 @@ onMounted(loadReports)
                   <strong>{{ Number(row.registrations || 0).toLocaleString() }}</strong>
                   <span v-if="row.capacity" class="rp-sub" :title="`${capacityPercent(row)}% of capacity`">of {{ Number(row.capacity).toLocaleString() }} · {{ capacityPercent(row) }}%</span>
                 </td>
-                <td data-label="Checked in" class="rp-num">
-                  <strong>{{ Number(row.checked_in || 0).toLocaleString() }}</strong>
+                <td data-label="Check-ins" class="rp-num" :title="`${checkInsOf(row)} check-ins · ${Number(row.checked_in || 0)} ${Number(row.checked_in) === 1 ? 'person' : 'people'}`">
+                  <strong>{{ checkInsOf(row).toLocaleString() }}</strong>
                   <span v-if="hasStarted(row)" class="rp-sub rp-rate" :class="`is-${rateTone(row.attendance_rate)}`">{{ Number(row.attendance_rate || 0) }}% attended</span>
                 </td>
                 <td data-label="No-show" class="rp-num">
