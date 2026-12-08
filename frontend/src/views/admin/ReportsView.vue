@@ -64,9 +64,11 @@ const attendeePage = ref(1)
 const attendeePageSize = 10
 // Each day of an event is registered for and attended separately; 'all' shows every day.
 const attendeeDay = ref(typeof route.query.day === 'string' ? route.query.day : 'all')
-// Who the list shows: 'all', 'any' (attended at least one day), 'every' (every event day), 'none' (no check-in)
-// or 'day:<date>' (checked in that day). Combines with the gender filter, the search and the day picker.
-const attendeeShow = ref(typeof route.query.show === 'string' ? route.query.show : 'all')
+// Who the list shows: 'any' (checked in on at least one day), 'day:<date>' (checked in that day), 'every' (every
+// event day), 'none' (no check-in) or 'all' (everyone registered). Combines with the gender filter, the search
+// and the day picker. By default only people who checked in are listed: on the chosen day, or on any day.
+const checkedInFor = (day) => (day === 'all' ? 'any' : `day:${day}`)
+const attendeeShow = ref(typeof route.query.show === 'string' ? route.query.show : checkedInFor(attendeeDay.value))
 const attendeeGender = ref(['male', 'female'].includes(route.query.gender) ? route.query.gender : 'all')
 const attendeePanel = ref(null)
 let detailRequest = 0
@@ -276,7 +278,7 @@ async function selectEvent(row, { scroll = true } = {}) {
   attendeePage.value = 1
   if (String(route.query.event) !== String(row.id)) {
     attendeeDay.value = 'all'
-    attendeeShow.value = 'all'
+    attendeeShow.value = checkedInFor('all')
     attendeeGender.value = 'all'
   }
   router.replace({ query: { ...route.query, event: row.id } }).catch(() => {})
@@ -304,7 +306,7 @@ const closeAttendees = () => {
   demographicFilters.value = { age: '', ethnicity: '', disability: '' }
   attendeePage.value = 1
   attendeeDay.value = 'all'
-  attendeeShow.value = 'all'
+  attendeeShow.value = checkedInFor('all')
   attendeeGender.value = 'all'
   detailLoading.value = false
   router.replace({ query: { ...route.query, event: undefined, day: undefined, show: undefined, gender: undefined } }).catch(() => {})
@@ -316,7 +318,11 @@ const multiDayReport = computed(() => reportDays.value.length > 1)
 const selectedReportDay = computed(() => reportDays.value.find((day) => day.date === attendeeDay.value) || null)
 // Writes the event too: route.query may not yet show an event selected in the same tick.
 watch([attendeeDay, attendeeShow, attendeeGender], ([day, show, gender]) => {
-  router.replace({ query: { ...route.query, event: selectedEvent.value?.id ?? undefined, day: day !== 'all' ? day : undefined, show: show !== 'all' ? show : undefined, gender: gender !== 'all' ? gender : undefined } }).catch(() => {})
+  router.replace({ query: { ...route.query, event: selectedEvent.value?.id ?? undefined, day: day !== 'all' ? day : undefined, show: show !== checkedInFor(day) ? show : undefined, gender: gender !== 'all' ? gender : undefined } }).catch(() => {})
+})
+// Choosing a day while the list shows who checked in shows who checked in that day (and back on all days).
+watch(attendeeDay, (day, previous) => {
+  if (attendeeShow.value === checkedInFor(previous)) attendeeShow.value = checkedInFor(day)
 })
 // Everyone registers once and is expected every day. A person's status on a day is present,
 // absent once that day is over, or not yet; "All days" shows each day side by side.
@@ -355,21 +361,23 @@ const showOptions = computed(() => {
   const rows = detail.value?.attendees || []
   const option = (value, label) => ({ value, label: `${label} (${rows.filter((row) => matchesShow(row, value)).length})` })
   return [
-    option('all', 'All participants'),
-    option('any', 'Attended at least one day'),
-    ...(eventDayList.value.length > 1 ? [option('every', 'Attended every event day')] : []),
-    ...reportDays.value.map((day) => option(`day:${day.date}`, `${dayColumnLabel(day)} checked in`)),
-    option('none', 'Not checked in on any day'),
+    option('any', multiDayReport.value ? 'Checked in (any day)' : 'Checked in'),
+    ...(multiDayReport.value ? reportDays.value.map((day) => option(`day:${day.date}`, `Checked in on ${dayColumnLabel(day)}`)) : []),
+    ...(eventDayList.value.length > 1 ? [option('every', 'Checked in every day')] : []),
+    option('none', 'Not checked in'),
+    option('all', 'Everyone registered'),
   ]
 })
-// A filter left in the URL for a day this event doesn't have shows everyone.
+// A filter left in the URL for a day this event doesn't have goes back to who checked in.
 watch(reportDays, (days) => {
-  if (attendeeShow.value.startsWith('day:') && !days.some((day) => `day:${day.date}` === attendeeShow.value)) attendeeShow.value = 'all'
+  if (attendeeShow.value.startsWith('day:') && !days.some((day) => `day:${day.date}` === attendeeShow.value)) attendeeShow.value = checkedInFor('all')
 })
-const hasAttendeeFilters = computed(() => attendeeShow.value !== 'all' || attendeeGender.value !== 'all' || Boolean(attendeeSearch.value.trim())
+// The list's usual view: who checked in (on the chosen day). Anything else counts as a filter.
+const defaultShow = computed(() => checkedInFor(attendeeDay.value))
+const hasAttendeeFilters = computed(() => attendeeShow.value !== defaultShow.value || attendeeGender.value !== 'all' || Boolean(attendeeSearch.value.trim())
   || Object.values(demographicFilters.value).some(Boolean))
 const clearAttendeeFilters = () => {
-  attendeeShow.value = 'all'
+  attendeeShow.value = defaultShow.value
   attendeeGender.value = 'all'
   attendeeSearch.value = ''
   demographicFilters.value = { age: '', ethnicity: '', disability: '' }
@@ -487,7 +495,7 @@ const exportAttendeesCsv = async () => {
     ['Attendance rate %', ...days.map((day) => day.rate)],
   ]
   const slug = String(selectedEvent.value?.name || `event-${selectedEvent.value?.id}`).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  const scope = hasAttendeeFilters.value ? 'filtered' : 'all'
+  const scope = hasAttendeeFilters.value ? 'filtered' : attendeeShow.value === 'all' ? 'all' : 'checked-in'
   try {
     await saveXlsx(headers, rows, `${slug}-attendance-${scope}-${today()}`, 'Attendees', widths, [{
       name: 'Summary',
@@ -535,7 +543,7 @@ const downloadAttendeesPdf = async () => {
     const scope = combined.value ? 'all days' : selectedReportDay.value && multiDayReport.value ? dayColumnLabel(selectedReportDay.value) : ''
     const pages = await downloadTablePdf({
       ...table,
-      fileName: `${slug} - attendance${scope ? ` - ${scope}` : ''}${hasAttendeeFilters.value ? ' (filtered)' : ''}`,
+      fileName: `${slug} - attendance${scope ? ` - ${scope}` : ''}${hasAttendeeFilters.value ? ' (filtered)' : attendeeShow.value === 'all' ? '' : ' (checked in)'}`,
       onProgress: (done, total) => { downloadingPdf.value = total > 1 ? `Page ${done} of ${total}…` : 'Creating PDF…' },
     })
     flash(`Downloaded a ${pages}-page PDF of ${table.rows.length} ${table.rows.length === 1 ? 'attendee' : 'attendees'}.`)
@@ -785,19 +793,23 @@ onMounted(loadReports)
           </div>
         </section>
 
+        <!-- Who checked in, day by day: each tab shows its count and lists that day's check-ins. -->
+        <div v-if="multiDayReport && stats && !detailLoading" class="att-daytabs" role="group" aria-label="Checked in by day">
+          <button type="button" class="att-daytab" :class="{ active: attendeeDay === 'all' }" :aria-pressed="attendeeDay === 'all'" @click="attendeeDay = 'all'">
+            <span>All days</span><b>{{ stats.attended }}</b>
+          </button>
+          <button v-for="day in reportDays" :key="day.date" type="button" class="att-daytab" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" :title="`${day.present} checked in on ${dayLabel(day, { year: true })}`" @click="attendeeDay = day.date">
+            <span>{{ dayColumnLabel(day) }}<small>{{ formatDay(day.date) }}</small></span><b>{{ day.present }}</b>
+          </button>
+          <span class="att-daytabs__note">checked in</span>
+        </div>
+
         <div v-if="detail && !detailLoading" class="att-filters" role="group" aria-label="Search and filter attendees">
           <label class="att-search" :class="{ 'is-active': attendeeSearch.trim() }">
             <AppIcon name="search" :size="16" />
             <input v-model="attendeeSearch" type="search" placeholder="Search name, phone, email or code" aria-label="Search attendees in this event" />
           </label>
-          <label v-if="multiDayReport" class="att-filter" :class="{ 'is-active': attendeeDay !== 'all' }">
-            <span class="sr-only">Day</span>
-            <select v-model="attendeeDay" aria-label="Show one day or all days">
-              <option value="all">All days</option>
-              <option v-for="day in reportDays" :key="day.date" :value="day.date">{{ dayLabel(day) }}</option>
-            </select>
-          </label>
-          <label class="att-filter" :class="{ 'is-active': attendeeShow !== 'all' }">
+          <label class="att-filter" :class="{ 'is-active': attendeeShow !== defaultShow }">
             <span class="sr-only">Show</span>
             <select v-model="attendeeShow" aria-label="Filter by attendance">
               <option v-for="option in showOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
@@ -927,8 +939,9 @@ onMounted(loadReports)
 
         <div v-if="!detailLoading && !attendeeRows.length && !detailError" class="event-empty-state">
           <div class="empty-icon"><AppIcon name="users" :size="22" /></div>
-          <h3>{{ hasAttendeeFilters ? 'No attendees match these filters' : 'No attendees yet' }}</h3>
-          <p>{{ hasAttendeeFilters ? 'Try a different name, email or code, or clear the filters.' : 'Attendee registrations for this event will appear here.' }}</p>
+          <h3>{{ hasAttendeeFilters ? 'No attendees match these filters' : !summary.total ? 'No attendees yet' : 'No one has checked in yet' }}</h3>
+          <p>{{ hasAttendeeFilters ? 'Try a different name, email or code, or clear the filters.' : !summary.total ? 'Attendee registrations for this event will appear here.' : 'People appear here as they check in.' }}</p>
+          <button v-if="!hasAttendeeFilters && summary.total && attendeeShow !== 'all'" type="button" class="rp-btn rp-btn--secondary" @click="attendeeShow = 'all'"><AppIcon name="users" :size="16" />Show everyone registered</button>
           <button v-if="hasAttendeeFilters" type="button" class="rp-btn rp-btn--secondary" @click="clearAttendeeFilters"><AppIcon name="filter-x" :size="16" />Clear filters</button>
         </div>
       </article>
@@ -1028,6 +1041,19 @@ onMounted(loadReports)
 .att-today { padding: 1px 7px; border-radius: 999px; background: var(--present-bg); color: var(--present-text); font-size: .68rem; font-weight: 800; }
 .att-day-btn:focus-visible, .att-gender button:focus-visible, .att-daycard:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
 .att-daycards { display: none; }
+
+/* Day tabs above the list: how many checked in, per day */
+.att-daytabs { display: flex; align-items: stretch; gap: 8px; margin: 14px 20px 0; overflow-x: auto; scrollbar-width: thin; }
+.att-daytab { display: flex; flex: 0 0 auto; align-items: center; gap: 10px; margin: 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--text); font-size: .86rem; font-weight: 700; text-align: left; cursor: pointer; }
+.att-daytab span { display: grid; line-height: 1.2; }
+.att-daytab small { color: var(--faint); font-size: .74rem; font-weight: 600; }
+.att-daytab b { min-width: 30px; padding: 3px 8px; border-radius: 999px; background: var(--present-bg); color: var(--present-text); font-size: .9rem; text-align: center; font-variant-numeric: tabular-nums; }
+.att-daytab:hover { border-color: #a6dccb; background: #f6fcf9; }
+.att-daytab.active { border-color: #0b7f62; background: #0b7f62; color: #fff; }
+.att-daytab.active small { color: rgba(255, 255, 255, .8); }
+.att-daytab.active b { background: #fff; color: #0b7f62; }
+.att-daytab:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
+.att-daytabs__note { align-self: center; flex: none; color: var(--faint); font-size: .82rem; }
 
 /* Search and filters */
 .att-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 20px 10px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
@@ -1130,7 +1156,7 @@ onMounted(loadReports)
   .att-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .att-stat { padding: 12px; }
   .att-stat dd { font-size: 1.45rem; }
-  .att-filters { margin-inline: 14px; }
+  .att-filters, .att-daytabs { margin-inline: 14px; }
   .att-search, .att-filter, .att-filter select { flex: 1 1 100%; max-width: none; width: 100%; }
   .att-gender { flex: 1 1 100%; }
   .att-gender button { flex: 1; }
