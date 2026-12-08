@@ -218,7 +218,7 @@ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => 
 const eventsTable = () => ({
   title: 'Event reports',
   subtitle: `${filteredReports.value.length} ${filteredReports.value.length === 1 ? 'event' : 'events'} · ${hasFilters.value ? 'Filtered report' : 'All events'}`,
-  headers: ['Event', 'Status', 'Starts', 'Registered (all)', 'Check-ins (all)', 'Attendance'],
+  headers: ['Event', 'Status', 'Starts', 'All registered', 'All check-ins', 'Attendance'],
   rows: filteredReports.value.map((row) => [
     row.name, `${statusLabel(row.status)} · ${phaseLabels[phaseOf(row)]}`, excelDate(row.starts_at),
     registeredOf(row), checkInsOf(row),
@@ -639,15 +639,15 @@ onMounted(loadReports)
       <dl v-else-if="!error" class="rp-kpis">
         <!-- Just the numbers; the details are in each card's hover text. -->
         <div class="rp-kpi" :title="`${totals.upcoming} upcoming · ${totals.ongoing} now · ${totals.ended} ended`">
-          <dt><span class="rp-kpi__icon"><AppIcon name="calendar" :size="18" /></span>Events</dt>
+          <dt><span class="rp-kpi__icon"><AppIcon name="calendar" :size="18" /></span>All events</dt>
           <dd>{{ totals.events.toLocaleString() }}</dd>
         </div>
         <div class="rp-kpi" :title="`${totals.registrations.toLocaleString()} ${totals.registrations === 1 ? 'person' : 'people'}${totals.capacity ? ` · ${Math.round(totals.registrations / totals.capacity * 100)}% of ${totals.capacity.toLocaleString()} spots filled` : ''}`">
-          <dt><span class="rp-kpi__icon"><AppIcon name="users" :size="18" /></span>Registered (all)</dt>
+          <dt><span class="rp-kpi__icon"><AppIcon name="users" :size="18" /></span>All registered</dt>
           <dd>{{ totals.registered_all_days.toLocaleString() }}</dd>
         </div>
         <div class="rp-kpi rp-kpi--in" :title="`${totals.checked_in.toLocaleString()} ${totals.checked_in === 1 ? 'person' : 'people'}${totals.ended ? ` · ${totals.no_show.toLocaleString()} ${totals.no_show === 1 ? 'no-show' : 'no-shows'} at ended events` : ''}`">
-          <dt><span class="rp-kpi__icon"><AppIcon name="user-check" :size="18" /></span>Check-ins (all)</dt>
+          <dt><span class="rp-kpi__icon"><AppIcon name="user-check" :size="18" /></span>All check-ins</dt>
           <dd>{{ totals.check_ins.toLocaleString() }}</dd>
         </div>
         <div class="rp-kpi" :class="overallRate !== null ? `rp-kpi--${rateTone(overallRate)}` : ''" :title="overallRate === null ? 'No events have started yet' : `Checked in ÷ registered · ${totals.started} started ${totals.started === 1 ? 'event' : 'events'}`">
@@ -754,21 +754,21 @@ onMounted(loadReports)
         <dl v-if="stats && !detailLoading" class="att-summary" aria-label="Attendance summary">
           <!-- Just the numbers; the breakdowns are in each card's hover text. -->
           <div class="att-stat" :title="`${registeredPeopleNote} · ${stats.male_registered} male · ${stats.female_registered} female${stats.unknown_registered + stats.other_registered ? ` · ${stats.unknown_registered + stats.other_registered} other or not stated` : ''}`">
-            <dt><span class="att-stat__icon"><AppIcon name="users" :size="16" /></span>Registered</dt>
+            <dt><span class="att-stat__icon"><AppIcon name="users" :size="16" /></span>All registered</dt>
             <dd>{{ registeredAllDays.toLocaleString() }}</dd>
           </div>
           <div class="att-stat" :title="[...reportDays.map((day) => `${dayColumnLabel(day)}: ${day.present}`), `${stats.attended} ${stats.attended === 1 ? 'person' : 'people'}`].join(' · ')">
-            <dt><span class="att-stat__icon"><AppIcon name="calendar-check" :size="16" /></span>Check-ins (all)</dt>
+            <dt><span class="att-stat__icon"><AppIcon name="calendar-check" :size="16" /></span>All check-ins</dt>
             <dd>{{ stats.check_ins.toLocaleString() }}</dd>
           </div>
           <!-- Male and female check-ins over all days (each day added up), out of those registered × days. -->
           <div class="att-stat att-stat--male" :title="`${allDays.male} of ${allDays.maleRegistered} · ${stats.male_attended} different ${stats.male_attended === 1 ? 'man' : 'men'} came · ${stats.male_registered} male registered`">
-            <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>{{ multiDayReport ? 'Male (all)' : 'Male attended' }}</dt>
+            <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>{{ multiDayReport ? 'All male' : 'Male attended' }}</dt>
             <dd>{{ allDays.male.toLocaleString() }}<small>{{ percent(allDays.male, allDays.maleRegistered) }}%</small></dd>
             <span class="att-meter" role="presentation"><span :style="{ width: `${percent(allDays.male, allDays.maleRegistered)}%` }" /></span>
           </div>
           <div class="att-stat att-stat--female" :title="`${allDays.female} of ${allDays.femaleRegistered} · ${stats.female_attended} different ${stats.female_attended === 1 ? 'woman' : 'women'} came · ${stats.female_registered} female registered`">
-            <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>{{ multiDayReport ? 'Female (all)' : 'Female attended' }}</dt>
+            <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>{{ multiDayReport ? 'All female' : 'Female attended' }}</dt>
             <dd>{{ allDays.female.toLocaleString() }}<small>{{ percent(allDays.female, allDays.femaleRegistered) }}%</small></dd>
             <span class="att-meter" role="presentation"><span :style="{ width: `${percent(allDays.female, allDays.femaleRegistered)}%` }" /></span>
           </div>
