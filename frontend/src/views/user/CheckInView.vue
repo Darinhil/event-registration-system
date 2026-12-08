@@ -112,11 +112,10 @@ const switchAccount = async () => {
   router.replace({ path: '/login', query: { redirect: back } })
 }
 const reset = () => { registration.value = null; lookupError.value = ''; unregisteredEvent.value = null; entranceToken.value = ''; store.reset(); cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
-// The steps as they really happen after a scan, in Khmer and English like the pass page.
+// Checking in is just this: scan the entrance QR and you are checked in.
 const steps = [
-  { icon: 'scan', title: 'ស្កេនកូដ QR នៅច្រកចូល / Scan the QR at the entrance', km: 'ប្រើកាមេរ៉ាទូរស័ព្ទរបស់អ្នក ស្កេនកូដ QR នៅលើផ្ទាំងប៉ាណូ ឬអេក្រង់។', text: 'Point your phone’s camera at the QR code on the poster or screen.' },
-  { icon: 'user', title: 'ចូលគណនី (លើកដំបូងតែប៉ុណ្ណោះ) / Log in (first time only)', km: 'ប្រើគណនីដែលអ្នកបានចុះឈ្មោះ។ មិនទាន់ចុះឈ្មោះ? អ្នកអាចចុះឈ្មោះនៅទីនោះបាន។', text: 'Use the account you registered with. Not registered yet? You can register right there.' },
-  { icon: 'check-circle', title: 'រួចរាល់ — បានចុះវត្តមាន / Done — you’re checked in', km: 'ការចុះវត្តមានកើតឡើងភ្លាមៗ មិនចាំបាច់ចុចអ្វីទៀតទេ។', text: 'It happens straight away — nothing else to tap.' },
+  { icon: 'scan', title: 'ស្កេនកូដ QR នៅច្រកចូល / Scan the QR at the entrance', km: 'ប្រើកាមេរ៉ាទូរស័ព្ទរបស់អ្នក។', text: 'Use your phone’s camera.' },
+  { icon: 'check-circle', title: 'រួចរាល់ — បានចុះវត្តមាន / You’re checked in', km: 'ភ្លាមៗ មិនចាំបាច់ចុចអ្វីទៀតទេ។', text: 'Straight away — nothing else to tap.' },
 ]
 </script>
 
