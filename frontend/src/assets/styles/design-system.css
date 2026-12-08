@@ -1,0 +1,102 @@
+/* =========================================================
+   Design system — one set of fonts, sizes and interactions for every page.
+
+   Loaded after the page stylesheets (and before the dark theme, which inverts whatever is
+   drawn), so it evens out what all pages share without touching their layouts:
+   type, the admin page frame, buttons, form controls and focus. Page stylesheets that use a
+   more specific selector keep their own look on purpose (e.g. the big check-in desk button). The button
+   rules start with "body" so they also outrank a page's own rule of the same shape, which loads later.
+   ========================================================= */
+:root {
+  /* Inter reads well at small sizes and in tables; Space Grotesk keeps the brand feel in headings. */
+  --ds-font: 'Inter', 'Noto Sans Khmer', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ds-font-display: 'Space Grotesk', 'Noto Sans Khmer', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --ds-brand: #0b7f62;
+  --ds-brand-hover: #086a51;
+  --ds-brand-soft: #e8f5f0;
+  --ds-ink: #0f1c2e;
+  --ds-text: #33475c;
+  --ds-muted: #5f7286;
+  --ds-placeholder: #8a9bb0;
+  --ds-line: #e3eaf0;
+  --ds-radius-sm: 8px;
+  --ds-radius: 10px;
+  --ds-radius-lg: 12px;
+  --ds-ring: 0 0 0 3px rgba(11, 127, 98, .25);
+  --ds-ease: 160ms cubic-bezier(.2, .6, .2, 1);
+
+  font-family: var(--ds-font);
+}
+
+/* ---------- Type ---------- */
+body { font-family: var(--ds-font); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+button, input, select, textarea, optgroup { font-family: inherit; }
+h1, h2, h3 { font-family: var(--ds-font-display); }
+/* Numbers line up in tables and counters. */
+table, dd, .tabular { font-variant-numeric: tabular-nums; }
+::placeholder { color: var(--ds-placeholder); opacity: 1; }
+
+/* ---------- Admin page frame: same title, same start on every page ---------- */
+.admin-main-shell #main-content h1 {
+  font-family: var(--ds-font-display);
+  font-size: clamp(1.5rem, 1.22rem + .75vw, 1.875rem);
+  font-weight: 800;
+  letter-spacing: -.02em;
+  line-height: 1.2;
+}
+.admin-main-shell #main-content > :is(section, article, div):not(.sb-maintenance) { padding-top: 24px; }
+/* Forms pages keep their narrower column, but start on the same line as every other page. */
+.admin-main-shell #main-content :is(.st-page, .pf-page) { margin-left: 0; }
+
+/* ---------- Buttons (every page's button family) ---------- */
+body :is(.es-btn, .fb-btn, .ck-btn, .mt-btn, .lv-btn, .rp-btn, .tr-btn, .at-btn, .tm-btn, .pp-btn, .my-btn, .cpm-btn, .ot-btn, .ch-btn,
+  .aa-btn, .ci-btn, .rg-btn, .pe-btn, .ev-btn, .cc-btn, .st-btn, .un-btn, .pd-btn, .hp-btn, .rd-button, .primary-button, .secondary-button,
+  .icon-btn, .fb-icon-btn, .aa-icon-btn, .edl-icon-button) {
+  transition: background-color var(--ds-ease), border-color var(--ds-ease), color var(--ds-ease), box-shadow var(--ds-ease), transform var(--ds-ease);
+}
+body :is(.es-btn, .fb-btn, .ck-btn, .mt-btn, .lv-btn, .rp-btn, .tr-btn, .at-btn, .tm-btn, .pp-btn, .my-btn, .cpm-btn, .ot-btn, .ch-btn,
+  .aa-btn, .ci-btn, .rg-btn, .pe-btn, .ev-btn, .cc-btn, .st-btn, .un-btn, .pd-btn, .hp-btn, .rd-button, .primary-button, .secondary-button,
+  .icon-btn, .fb-icon-btn, .aa-icon-btn, .edl-icon-button):not(:disabled):active { transform: translateY(1px); }
+body :is(.es-btn, .fb-btn, .ck-btn, .mt-btn, .lv-btn, .rp-btn, .tr-btn, .at-btn, .tm-btn, .pp-btn, .my-btn, .cpm-btn, .ot-btn, .ch-btn,
+  .aa-btn, .ci-btn, .rg-btn, .pe-btn, .ev-btn, .cc-btn, .st-btn, .un-btn, .pd-btn, .hp-btn, .rd-button, .primary-button, .secondary-button,
+  .icon-btn, .fb-icon-btn, .aa-icon-btn, .edl-icon-button):focus-visible { outline: none; box-shadow: var(--ds-ring); }
+
+/* Regular size: one height, corner, text size and weight everywhere. Small, large, text-only and icon buttons keep their own size. */
+body :is(.es-btn, .fb-btn, .ck-btn, .mt-btn, .lv-btn, .rp-btn, .tr-btn, .at-btn, .tm-btn, .pp-btn, .my-btn, .cpm-btn, .ot-btn, .ch-btn,
+  .aa-btn, .ci-btn, .rg-btn, .pe-btn, .ev-btn, .cc-btn, .st-btn, .un-btn, .pd-btn, .hp-btn, .rd-button, .primary-button, .secondary-button):not([class*="--sm"], [class*="--small"], [class*="--lg"], [class*="--text"], [class*="--quiet"], [class*="--icon"], [class*="icon-"]) {
+  min-height: 40px;
+  border-radius: var(--ds-radius);
+  font-size: .875rem;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+body :is(.es-btn, .fb-btn, .ck-btn, .mt-btn, .lv-btn, .rp-btn, .tr-btn, .at-btn, .tm-btn, .pp-btn, .my-btn, .cpm-btn, .ot-btn, .ch-btn, .cc-btn):is([class*="--sm"], [class*="--small"]) {
+  min-height: 34px;
+  border-radius: var(--ds-radius-sm);
+  font-size: .8125rem;
+  font-weight: 650;
+}
+body :is(.ck-btn, .lv-btn, .ot-btn, .mt-btn, .ci-btn)[class*="--lg"] { min-height: 48px; border-radius: var(--ds-radius-lg); font-size: .9375rem; font-weight: 700; }
+
+/* ---------- Form controls ---------- */
+:is(input, select, textarea) { transition: border-color var(--ds-ease), box-shadow var(--ds-ease), background-color var(--ds-ease); }
+
+/* ---------- Links and focus ---------- */
+a { transition: color var(--ds-ease); }
+:focus-visible { outline-color: rgba(11, 127, 98, .45); }
+
+/* ---------- Mobile admin bar: the search folds into an icon and opens over the bar when tapped ---------- */
+@media (max-width: 480px) {
+  .admin-topbar { position: sticky; }
+  .admin-topbar .admin-search { position: relative; flex: 0 0 42px; width: 42px; min-height: 42px; padding: 0; justify-content: center; }
+  .admin-topbar .admin-search > span { pointer-events: none; }
+  .admin-topbar .admin-search input { position: absolute; inset: 0; width: 100%; padding: 0 0 0 42px; opacity: 0; cursor: pointer; }
+  .admin-topbar .admin-search:focus-within { position: absolute; z-index: 5; top: 50%; right: 8px; left: 64px; width: auto; padding: 0 12px 0 14px; justify-content: flex-start; transform: translateY(-50%); }
+  .admin-topbar .admin-search:focus-within input { position: static; padding: 0; opacity: 1; cursor: text; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.es-btn, .fb-btn, .ck-btn, .mt-btn, .lv-btn, .rp-btn, .tr-btn, .at-btn, .tm-btn, .pp-btn, .my-btn, .cpm-btn, .ot-btn, .ch-btn,
+    .aa-btn, .ci-btn, .rg-btn, .pe-btn, .ev-btn, .cc-btn, .st-btn, .un-btn, .pd-btn, .hp-btn, .rd-button, .primary-button, .secondary-button,
+    .icon-btn, .fb-icon-btn, .aa-icon-btn, .edl-icon-button, input, select, textarea, a) { transition: none; }
+}
