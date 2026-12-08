@@ -502,10 +502,10 @@ const filterDescription = computed(() => [
 ].filter(Boolean).join(' · '))
 
 /** The filtered list with every day's status, plus a summary sheet of male/female attendance per day. */
-// The list's columns, on screen and in Excel, PDF and Print alike: Attendee, Gender, Contact, Code, each day, Days.
-const listHeaders = (dayHeading) => ['Attendee', 'Gender', 'Contact', 'Code', ...reportDays.value.map(dayHeading), 'Days']
+// The list's columns, on screen and in Excel, PDF and Print alike: Attendee, Gender, Contact, each day, Days.
+const listHeaders = (dayHeading) => ['Attendee', 'Gender', 'Contact', ...reportDays.value.map(dayHeading), 'Days']
 const listCells = (row) => [
-  row.name || 'Unnamed attendee', genderLabel(row.gender), [row.phone, row.email].filter(Boolean).join(' · '), row.registration_code || '',
+  row.name || 'Unnamed attendee', genderLabel(row.gender), [row.phone, row.email].filter(Boolean).join(' · '),
   ...reportDays.value.map((day) => {
     const attendance = dayOf(row, day.date)
     return `${statusWords[attendance.status]}${attendance.checked_in_at ? ` · ${checkInParts(attendance.checked_in_at).time}` : ''}`
@@ -517,7 +517,7 @@ const exportAttendeesCsv = async () => {
   const days = reportDays.value
   const headers = listHeaders((day) => `${dayColumnLabel(day)} (${formatDay(day.date)})`)
   const rows = attendeeRows.value.map(listCells)
-  const widths = [{ wch: 28 }, { wch: 11 }, { wch: 40 }, { wch: 26 }, ...days.map(() => ({ wch: 22 })), { wch: 10 }]
+  const widths = [{ wch: 28 }, { wch: 11 }, { wch: 40 }, ...days.map(() => ({ wch: 22 })), { wch: 10 }]
   const total = stats.value || {}
   const summaryRows = [
     ['Event', selectedEvent.value?.name || ''],
@@ -666,7 +666,7 @@ onMounted(loadReports)
             <label class="rp-search">
               <AppIcon name="search" :size="17" />
               <span class="sr-only">Search events</span>
-              <input v-model="searchQuery" type="search" placeholder="Search name, venue, status or date" :disabled="loading" />
+              <input v-model="searchQuery" type="search" placeholder="Search events" :disabled="loading" />
             </label>
             <label class="rp-select" :class="{ 'is-active': statusFilter !== 'all' }">
               <span class="sr-only">Filter by status</span>
@@ -774,70 +774,6 @@ onMounted(loadReports)
           </div>
         </dl>
 
-        <!-- One column per event day; select a day to show only that day's check-ins below. -->
-        <section v-if="reportDays.length && !detailLoading" class="att-daily" aria-labelledby="att-daily-title">
-          <h3 id="att-daily-title" class="att-section-title">Daily attendance</h3>
-          <div class="att-daily__wrap">
-            <table class="att-daily__table">
-              <thead>
-                <tr>
-                  <th scope="col"><span class="sr-only">Attendance</span></th>
-                  <th v-for="day in reportDays" :key="day.date" scope="col">
-                    <button type="button" class="att-day-btn" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" :title="attendeeDay === day.date ? 'Show all days' : `Show only ${dayLabel(day)}`" @click="attendeeDay = attendeeDay === day.date ? 'all' : day.date">
-                      <strong>{{ dayColumnLabel(day) }}<small v-if="day.is_today" class="att-today">Today</small></strong>
-                      <span>{{ formatDay(day.date) }}</span>
-                    </button>
-                  </th>
-                  <th v-if="multiDayReport" scope="col" class="att-all-col"><strong>All days</strong><span>total</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row">Registered</th><td v-for="day in reportDays" :key="day.date">{{ day.registered }}</td><td v-if="multiDayReport" class="att-all-col">{{ allDays.registered }}</td></tr>
-                <tr class="is-male"><th scope="row"><i aria-hidden="true" />Male present</th><td v-for="day in reportDays" :key="day.date">{{ day.male_present ?? '—' }}</td><td v-if="multiDayReport" class="att-all-col">{{ allDays.male }}</td></tr>
-                <tr class="is-female"><th scope="row"><i aria-hidden="true" />Female present</th><td v-for="day in reportDays" :key="day.date">{{ day.female_present ?? '—' }}</td><td v-if="multiDayReport" class="att-all-col">{{ allDays.female }}</td></tr>
-                <tr class="is-total">
-                  <th scope="row">Total present</th>
-                  <td v-for="day in reportDays" :key="day.date">
-                    <span class="att-total"><b>{{ day.present }}</b><span class="att-rate" role="presentation"><span :style="{ width: `${Math.min(100, day.rate)}%` }" /></span><small>{{ day.rate }}%</small></span>
-                  </td>
-                  <td v-if="multiDayReport" class="att-all-col">
-                    <span class="att-total"><b>{{ allDays.present }}</b><span class="att-rate" role="presentation"><span :style="{ width: `${Math.min(100, allDays.rate)}%` }" /></span><small>{{ allDays.rate }}%</small></span>
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">Absent</th>
-                  <td v-for="day in reportDays" :key="day.date"><span v-if="day.is_past" class="att-tag is-absent">{{ day.absent }} absent</span><span v-else class="att-tag is-pending">{{ day.not_yet }} not yet</span></td>
-                  <td v-if="multiDayReport" class="att-all-col"><span v-if="allDays.absent" class="att-tag is-absent">{{ allDays.absent }} absent</span> <span v-if="allDays.notYet" class="att-tag is-pending">{{ allDays.notYet }} not yet</span></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <!-- Phones: one card per day instead of a table that scrolls sideways. -->
-          <div class="att-daycards" role="group" aria-label="Daily attendance by day">
-            <button v-if="multiDayReport" type="button" class="att-daycard att-daycard--all" :class="{ active: attendeeDay === 'all' && !showingRegistered }" :aria-pressed="attendeeDay === 'all' && !showingRegistered" @click="showCheckedIn('all')">
-              <span class="att-daycard__head"><strong>All days</strong><span>total</span></span>
-              <span class="att-daycard__total"><b>{{ allDays.present }}</b> of {{ allDays.registered }} present · {{ allDays.rate }}%</span>
-              <span class="att-rate" role="presentation"><span :style="{ width: `${Math.min(100, allDays.rate)}%` }" /></span>
-              <span class="att-daycard__split">
-                <span class="is-male"><i aria-hidden="true" />{{ allDays.male }} male</span>
-                <span class="is-female"><i aria-hidden="true" />{{ allDays.female }} female</span>
-                <span v-if="allDays.absent" class="att-tag is-absent">{{ allDays.absent }} absent</span>
-              </span>
-            </button>
-            <button v-for="day in reportDays" :key="day.date" type="button" class="att-daycard" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" @click="attendeeDay = attendeeDay === day.date ? 'all' : day.date">
-              <span class="att-daycard__head"><strong>{{ dayColumnLabel(day) }}</strong><small v-if="day.is_today" class="att-today">Today</small><span>{{ formatDay(day.date) }}</span></span>
-              <span class="att-daycard__total"><b>{{ day.present }}</b> of {{ day.registered }} present · {{ day.rate }}%</span>
-              <span class="att-rate" role="presentation"><span :style="{ width: `${Math.min(100, day.rate)}%` }" /></span>
-              <span class="att-daycard__split">
-                <span class="is-male"><i aria-hidden="true" />{{ day.male_present ?? '—' }} male</span>
-                <span class="is-female"><i aria-hidden="true" />{{ day.female_present ?? '—' }} female</span>
-                <span v-if="day.is_past" class="att-tag is-absent">{{ day.absent }} absent</span>
-                <span v-else class="att-tag is-pending">{{ day.not_yet }} not yet</span>
-              </span>
-            </button>
-          </div>
-        </section>
-
         <!-- Quick views of the list, each with its count: everyone registered, then who checked in (all days, then each day). -->
         <div v-if="stats && !detailLoading" class="att-daytabs" role="group" aria-label="Show registered or checked-in attendees">
           <button type="button" class="att-daytab att-daytab--registered" :class="{ active: showingRegistered }" :aria-pressed="showingRegistered" :title="`${registeredAllDays} registered in total · ${registeredPeopleNote}`" @click="showRegistered">
@@ -898,7 +834,6 @@ onMounted(loadReports)
                 <th scope="col">Attendee</th>
                 <th scope="col">Gender</th>
                 <th scope="col">Contact</th>
-                <th scope="col">Code</th>
                 <!-- The same columns on every tab (all days or one day): each day, then Days. -->
                 <template v-if="reportDays.length">
                   <th v-for="day in reportDays" :key="day.date" scope="col" :class="{ 'is-shown-day': multiDayReport && attendeeDay === day.date }">{{ dayColumnLabel(day) }}<small>{{ formatDay(day.date) }}</small></th>
@@ -923,7 +858,6 @@ onMounted(loadReports)
                   </td>
                   <td class="att-gender-cell" data-label="Gender"><span class="gender-tag" :class="`is-${row.gender || 'unknown'}`">{{ genderLabel(row.gender) }}</span></td>
                   <td class="att-contact" data-label="Contact">{{ row.phone || '—' }}<small v-if="row.email">{{ row.email }}</small></td>
-                  <td class="att-code" data-label="Code">{{ row.registration_code || row.id }}</td>
                   <template v-if="reportDays.length">
                     <td v-for="day in reportDays" :key="day.date" class="att-day-cell" :class="{ 'is-shown-day': multiDayReport && attendeeDay === day.date }" :data-label="`${dayColumnLabel(day)} · ${formatDay(day.date)}`">
                       <span class="checkin-pill" :class="statusClass[dayOf(row, day.date).status]">{{ statusWords[dayOf(row, day.date).status] }}</span>
@@ -941,7 +875,7 @@ onMounted(loadReports)
                   <td class="attendee-expand-cell"><button type="button" class="attendee-expand-btn" :aria-expanded="expandedId === row.id" :aria-label="`${expandedId === row.id ? 'Hide' : 'Show'} details for ${row.name || 'attendee'}`" @click.stop="toggleProfile(row)"><AppIcon :name="expandedId === row.id ? 'chevron-down' : 'chevron-right'" :size="16" /></button></td>
                 </tr>
                 <tr v-if="expandedId === row.id" class="attendee-profile-row">
-                  <td :colspan="reportDays.length ? 6 + reportDays.length : 8">
+                  <td :colspan="reportDays.length ? 5 + reportDays.length : 7">
                     <div class="attendee-profile">
                       <aside class="profile-id-card">
                         <span class="profile-avatar-lg" :style="{ '--avatar-hue': avatarHue(row.name) }">{{ initials(row.name) }}</span>
@@ -1059,46 +993,8 @@ onMounted(loadReports)
 .att-stat--female .att-meter span { background: var(--female); }
 
 /* Section headings */
-.att-section-title { margin: 0 0 8px; color: var(--ink); font-size: .95rem; font-weight: 800; }
 
-/* Daily attendance */
-.att-daily { padding: 14px 20px 2px; }
-.att-daily__wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
-.att-daily__table { width: 100%; min-width: 0; border-collapse: collapse; font-size: .9rem; }
-.att-daily__table th, .att-daily__table td { padding: 7px 12px; border-bottom: 1px solid #eef2f6; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.att-daily__table tr:last-child th, .att-daily__table tr:last-child td { border-bottom: 0; }
-.att-daily__table thead th { padding: 5px 8px; background: var(--soft); vertical-align: bottom; }
-.att-daily__table thead th:first-child { position: sticky; left: 0; z-index: 1; color: var(--faint); font-size: .74rem; font-weight: 800; letter-spacing: .06em; text-align: left; text-transform: uppercase; }
-.att-daily__table tbody th { position: sticky; left: 0; background: #fff; color: var(--text); font-size: .86rem; font-weight: 700; text-align: left; }
-.att-daily__table tbody th i { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; }
-.att-daily__table td { color: var(--text); font-size: .95rem; font-weight: 600; }
-.att-daily__table .is-male th i { background: var(--male); }
-.att-daily__table .is-male td { color: var(--male-text); font-weight: 700; }
-.att-daily__table .is-female th i { background: var(--female); }
-.att-daily__table .is-female td { color: var(--female-text); font-weight: 700; }
-.att-daily__table .is-total th, .att-daily__table .is-total td { background: #f6fcf9; color: var(--present-text); }
-.att-daily__table .att-all-col { border-left: 2px solid var(--line); background: #fafbfc; font-weight: 800; }
-.att-daily__table thead .att-all-col { display: table-cell; padding: 5px 12px; background: #eef2f6; line-height: 1.2; }
-.att-daily__table thead .att-all-col strong { display: block; color: var(--ink); font-size: .86rem; }
-.att-daily__table thead .att-all-col span { color: var(--faint); font-size: .72rem; font-weight: 600; }
-.att-daily__table .is-total .att-all-col { background: #ecf8f2; }
-.att-daily__table .att-all-col .att-tag + .att-tag { margin-left: 4px; }
-.att-total { display: inline-flex; align-items: center; gap: 8px; }
-.att-total b { font-size: 1rem; font-weight: 800; }
-.att-total small { min-width: 42px; color: var(--muted); font-size: .8rem; font-weight: 700; text-align: left; }
-.att-rate { display: inline-block; width: 64px; height: 6px; overflow: hidden; border-radius: 999px; background: #e1ebe6; vertical-align: middle; }
-.att-rate span { display: block; height: 100%; border-radius: inherit; background: var(--present); transition: width .3s ease; }
-.att-rate--sm { width: 44px; height: 5px; }
-.att-tag { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700; white-space: nowrap; }
-.att-tag.is-absent { background: var(--absent-bg); color: var(--absent-text); }
-.att-tag.is-pending { background: var(--pending-bg); color: var(--pending-text); }
-.att-day-btn { display: grid; justify-items: center; gap: 1px; width: 100%; min-width: 100px; margin: 0; padding: 5px 8px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--muted); font-size: .76rem; font-weight: 600; cursor: pointer; }
-.att-day-btn strong { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: .9rem; }
-.att-day-btn:hover { border-color: #a6dccb; background: #f3fbf8; }
-.att-day-btn.active { border-color: #0b7f62; background: #ecf8f4; box-shadow: inset 0 0 0 1px #0b7f62; }
-.att-today { padding: 1px 7px; border-radius: 999px; background: var(--present-bg); color: var(--present-text); font-size: .68rem; font-weight: 800; }
-.att-day-btn:focus-visible, .att-gender button:focus-visible, .att-daycard:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
-.att-daycards { display: none; }
+.att-gender button:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
 
 /* Day tabs above the list: how many checked in, per day */
 .att-daytabs { display: flex; align-items: stretch; gap: 8px; margin: 14px 20px 0; overflow-x: auto; scrollbar-width: thin; }
@@ -1144,7 +1040,6 @@ onMounted(loadReports)
 .att-table td small { display: block; margin-top: 2px; color: var(--faint); font-size: .8rem; }
 .att-contact { min-width: 150px; overflow-wrap: anywhere; }
 /* Codes are built from the event name and can be long: they wrap only at their hyphens. */
-.att-table td.att-code { min-width: 130px; max-width: 170px; color: var(--muted); font-size: .8rem; letter-spacing: .01em; white-space: normal; overflow-wrap: normal; word-break: normal; }
 .att-table .attendee-name-cell strong { min-width: 110px; }
 .att-days { display: block; color: var(--muted); font-size: .84rem; font-variant-numeric: tabular-nums; }
 .att-days b { color: var(--ink); font-size: .95rem; }
@@ -1211,7 +1106,7 @@ onMounted(loadReports)
   .profile-id-card { padding: 0 0 14px; border-right: 0; border-bottom: 1px solid #edf2f6; }
 }
 @media (max-width: 720px) {
-  .att-head, .att-summary, .att-daily { padding-inline: 14px; }
+  .att-head, .att-summary { padding-inline: 14px; }
   .att-head { padding-top: 18px; }
   .att-actions { flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 40px; }
   .att-actions .rp-btn { min-width: 0; padding: 0 8px; }
@@ -1227,25 +1122,6 @@ onMounted(loadReports)
   .att-gender button { flex: 1; }
   .att-count { margin-left: 0; }
 
-  /* Daily attendance as one card per day. */
-  .att-daily__wrap { display: none; }
-  .att-daycards { display: grid; gap: 10px; }
-  .att-daycard { display: grid; gap: 8px; width: 100%; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-  .att-daycard.active { border-color: #0b7f62; background: #f3fbf8; box-shadow: inset 0 0 0 1px #0b7f62; }
-  .att-daycard--all { background: #fafbfc; }
-  .att-daycard__head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .82rem; }
-  .att-daycard__head strong { color: var(--ink); font-size: .95rem; }
-  .att-daycard__head > span { margin-left: auto; }
-  .att-daycard__total { color: var(--muted); font-size: .86rem; }
-  .att-daycard__total b { color: var(--present-text); font-size: 1.15rem; }
-  .att-daycard .att-rate { width: 100%; }
-  .att-daycard__split { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: .84rem; font-weight: 700; }
-  .att-daycard__split i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
-  .att-daycard__split .is-male { color: var(--male-text); }
-  .att-daycard__split .is-male i { background: var(--male); }
-  .att-daycard__split .is-female { color: var(--female-text); }
-  .att-daycard__split .is-female i { background: var(--female); }
-  .att-daycard__split .att-tag { margin-left: auto; }
 
   /* Participants as cards: name and gender on top, then contact, code and each day's status. */
   .reports-table-wrap { overflow: visible; padding: 0 14px; }
@@ -1265,7 +1141,6 @@ onMounted(loadReports)
   .att-days-cell .att-days b { display: inline; margin-right: 4px; }
   .att-table .att-days-cell .att-days small { display: inline; }
   .att-table td.att-contact small { flex-basis: 100%; margin: 0 0 0 122px; }
-  .att-table td.att-code { max-width: none; }
   .att-table .attendee-expand-cell { position: absolute; top: 12px; right: 12px; width: auto; }
   .att-table tr.attendee-profile-row { display: block; margin-bottom: 10px; }
   .att-table tr.attendee-profile-row td { display: block; padding: 0 0 12px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 14px 14px; }
