@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import UserLayout from '../../layouts/UserLayout.vue'
 import QRScanner from '../../components/QRScanner.vue'
 import AppIcon from '../../components/AppIcon.vue'
@@ -10,6 +10,7 @@ import { useCheckInStore } from '../../stores/checkIn'
 import { parseQrPayload } from '../../utils/qr'
 
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
 const store = useCheckInStore()
 const registration = ref(null)
@@ -20,6 +21,8 @@ const isEntranceToken = (value) => typeof value === 'string' && /^[0-9a-f-]{36}$
 // Opened from a venue QR link: go straight to the lookup instead of flashing the scanner first.
 const resolving = ref(isEntranceToken(route.query.e))
 const lookupError = ref('')
+// Scanned an event this account hasn't registered for: offer to register for it, or to switch account.
+const unregisteredEvent = ref(null)
 const cameraError = ref('')
 const cameraReady = ref(false)
 const cameraKey = ref(0)
@@ -60,6 +63,7 @@ const answeredConsentBefore = (item) => (item?.attendance_days || []).some((day)
 const resolveRegistration = async (token) => {
   entranceToken.value = token
   lookupError.value = ''
+  unregisteredEvent.value = null
   resolving.value = true
   registration.value = null
   photoConsent.value = null
@@ -70,6 +74,7 @@ const resolveRegistration = async (token) => {
     if (!registration.value?.checked_in_at && answeredConsentBefore(registration.value)) photoConsent.value = Boolean(registration.value.photo_consent)
   } catch (error) {
     const status = error.response?.status
+    if (status === 404) unregisteredEvent.value = error.response.data?.event || null
     lookupError.value = !error.response ? 'We couldn’t reach the server. Check your connection and try again.'
       // The server says whether someone with this account's phone or email registered from another account.
       : status === 404 ? (error.response.data?.message?.startsWith('You’re not registered') ? error.response.data.message : 'You’re not registered for this event.')
@@ -108,7 +113,13 @@ const chooseConsent = async (value) => {
   photoConsent.value = value
   await confirm()
 }
-const reset = () => { registration.value = null; photoConsent.value = null; lookupError.value = ''; entranceToken.value = ''; store.reset(); cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
+// Signed in with the wrong account: sign out and come straight back to this check-in after signing in.
+const switchAccount = async () => {
+  const back = route.fullPath
+  await auth.logout()
+  router.replace({ path: '/login', query: { redirect: back } })
+}
+const reset = () => { registration.value = null; photoConsent.value = null; lookupError.value = ''; unregisteredEvent.value = null; entranceToken.value = ''; store.reset(); cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
 const steps = [
   { icon: 'pin', title: 'Find the check-in QR', text: 'It’s on the poster or screen at the venue entrance.' },
   { icon: 'scan', title: 'Scan it', text: 'Use your phone’s camera app, or the scanner on this page.' },
@@ -155,10 +166,16 @@ const steps = [
           <section v-else-if="lookupError" class="ci-card ci-state" role="alert">
             <span class="ci-icon is-warning"><AppIcon name="alert-circle" :size="26" /></span>
             <h2 ref="resultHeading" tabindex="-1">{{ lookupError.startsWith('You’re not registered') ? 'No registration found' : 'We couldn’t check you in' }}</h2>
-            <p>{{ lookupError }}</p>
+            <p v-if="unregisteredEvent && lookupError === 'You’re not registered for this event.'">You’re not registered for <strong>{{ unregisteredEvent.name }}</strong> on this account.<template v-if="unregisteredEvent.can_register"> Register now — you’ll be checked in as soon as you finish.</template></p>
+            <p v-else>{{ lookupError }}</p>
+            <p v-if="unregisteredEvent && auth.user" class="ci-account">
+              <AppIcon name="user" :size="15" />Signed in as <strong>{{ auth.user.name }}</strong><span v-if="auth.user.email || auth.user.phone"> · {{ auth.user.email || auth.user.phone }}</span>
+              <button type="button" class="ci-link" @click="switchAccount">Use another account</button>
+            </p>
             <div class="ci-actions">
               <button type="button" class="ci-btn ci-btn--ghost" @click="reset"><AppIcon name="scan" :size="16" />Scan again</button>
-              <RouterLink v-if="lookupError.startsWith('You’re not registered')" class="ci-btn ci-btn--primary" to="/">Browse events</RouterLink>
+              <RouterLink v-if="unregisteredEvent?.can_register && lookupError === 'You’re not registered for this event.'" class="ci-btn ci-btn--primary" :to="{ path: `/events/${unregisteredEvent.id}/register`, query: { checkin: entranceToken } }"><AppIcon name="pen" :size="16" />Register for this event</RouterLink>
+              <RouterLink v-else-if="lookupError.startsWith('You’re not registered')" class="ci-btn ci-btn--primary" to="/">Browse events</RouterLink>
               <button v-else-if="entranceToken" type="button" class="ci-btn ci-btn--primary" @click="resolveRegistration(entranceToken)"><AppIcon name="refresh" :size="16" />Try again</button>
             </div>
           </section>
@@ -289,6 +306,10 @@ const steps = [
 .ci-done p strong { color: var(--ci-ink); }
 .ci-done__time { display: inline-flex !important; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 99px; background: var(--ci-brand-soft); color: var(--ci-brand-dark) !important; font-weight: 600; font-size: .88rem; }
 .ci-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
+/* Which account is signed in, so a scan with the wrong account is easy to fix. */
+.ci-state .ci-account { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 6px; margin-top: 4px; padding: 8px 12px; border-radius: 10px; background: var(--ci-soft); color: var(--ci-text); font-size: .88rem; }
+.ci-account strong { color: var(--ci-ink); }
+.ci-link { margin: 0; padding: 0; border: 0; background: none; color: var(--ci-brand-dark); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* Confirm */
 .ci-confirm { display: grid; gap: 14px; padding: 24px; }

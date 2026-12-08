@@ -94,7 +94,9 @@ class ExistingUserCheckInTest extends TestCase
 
         Sanctum::actingAs(User::factory()->create(['email' => 'nobody@example.com']));
         $this->postJson('/api/check-ins/preview', ['entrance_token' => $event->check_in_qr_token])
-            ->assertNotFound()->assertJsonPath('message', 'You’re not registered for this event.');
+            ->assertNotFound()->assertJsonPath('message', 'You’re not registered for this event.')
+            // The page offers to register for this very event.
+            ->assertJsonPath('event.id', $event->id)->assertJsonPath('event.name', $event->name)->assertJsonPath('event.can_register', true);
 
         // An entrance QR that belongs to no event is still a bad code.
         $this->postJson('/api/check-ins/preview', ['entrance_token' => (string) Str::uuid()])->assertStatus(422);

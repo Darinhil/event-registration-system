@@ -46,9 +46,13 @@ class CheckInController extends Controller
             $registration = $event ? $user->registrations()->where('event_id', $event->id)->first() : null;
             // A valid entrance QR with no registration on this account is not a bad QR code: say so, and
             // point people who registered from another account (e.g. another phone format) to the desk.
-            if ($event && ! $registration) abort(404, $this->registeredElsewhere($event, $user)
-                ? 'You’re not registered for this event on this account, but someone with your phone number or email is. Sign in with the account you registered with, or ask the check-in desk to check you in.'
-                : 'You’re not registered for this event.');
+            // The event comes back too, so the page can offer to register for it there and then.
+            if ($event && ! $registration) abort(response()->json([
+                'message' => $this->registeredElsewhere($event, $user)
+                    ? 'You’re not registered for this event on this account, but someone with your phone number or email is. Sign in with the account you registered with, or ask the check-in desk to check you in.'
+                    : 'You’re not registered for this event.',
+                'event' => ['id' => $event->id, 'name' => $event->name, 'can_register' => app(\App\Services\RegistrationService::class)->closedReason($event) === null],
+            ], 404));
         }
         if (! $registration) {
             if ($request->filled('event_id') && ! $user->registrations()->where('event_id', $request->integer('event_id'))->exists()) abort(404);
