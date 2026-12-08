@@ -8,6 +8,7 @@ import { requestErrorMessage } from '../../utils/apiError'
 import { formatDate } from '../../utils/formatDate'
 import { eventPhase, phaseLabels } from '../../utils/eventStats'
 import { checkInParts, dayLabel, formatDay } from '../../utils/eventDays'
+import { downloadTablePdf } from '../../utils/pdfDownload'
 
 const route = useRoute()
 const router = useRouter()
@@ -475,18 +476,57 @@ const exportAttendeesCsv = async () => {
 }
 
 /** Print the attendee list as shown (day, segment and search applied), e.g. to save as PDF. */
+/**
+ * The list as shown (day, filters and search applied; every page, not only the ten on screen), for the
+ * PDF file and the print view alike.
+ */
+const reportTable = () => {
+  const dayText = combined.value ? 'All days' : selectedReportDay.value && multiDayReport.value ? dayLabel(selectedReportDay.value, { year: true }) : ''
+  const cell = (attendance) => `${statusWords[attendance.status]}${attendance.checked_in_at ? ` · ${checkInParts(attendance.checked_in_at).time}` : ''}`
+  const totals = stats.value ? `Event: ${stats.value.attended} of ${stats.value.registered} attended (male ${stats.value.male_attended}, female ${stats.value.female_attended}) · ${stats.value.check_ins} check-ins` : ''
+  return {
+    title: `${selectedEvent.value?.name || 'Event'} — attendance`,
+    subtitle: [dayText, `${attendeeRows.value.length} listed`, filterDescription.value ? `Showing: ${filterDescription.value}` : '', totals].filter(Boolean).join(' · '),
+    headers: ['#', 'Participant', 'Gender', 'Code', 'Phone', ...(combined.value ? [...reportDays.value.map((day) => dayLabel(day)), 'Days'] : ['Status', 'Check-in date', 'Check-in time'])],
+    rows: attendeeRows.value.map((row, index) => [
+      index + 1, row.name || 'Unnamed attendee', genderLabel(row.gender), row.registration_code || '', row.phone || '',
+      ...(combined.value
+        ? [...reportDays.value.map((day) => cell(dayOf(row, day.date))), `${daysPresent(row)} of ${eventDayList.value.length || reportDays.value.length}`]
+        : [statusWords[dayOf(row).status], checkInParts(dayOf(row).checked_in_at).date, checkInParts(dayOf(row).checked_in_at).time]),
+    ]),
+  }
+}
+
+/** Downloads the list as a .pdf file straight away (Print needs the browser's "Save as PDF"). */
+const downloadingPdf = ref('')
+const downloadAttendeesPdf = async () => {
+  if (!attendeeRows.value.length || downloadingPdf.value) return
+  detailError.value = ''
+  downloadingPdf.value = 'Creating PDF…'
+  try {
+    const table = reportTable()
+    const slug = String(selectedEvent.value?.name || `event-${selectedEvent.value?.id}`).replace(/[\\/:*?"<>|]+/g, '').trim()
+    const scope = combined.value ? 'all days' : selectedReportDay.value && multiDayReport.value ? dayColumnLabel(selectedReportDay.value) : ''
+    const pages = await downloadTablePdf({
+      ...table,
+      fileName: `${slug} - attendance${scope ? ` - ${scope}` : ''}${hasAttendeeFilters.value ? ' (filtered)' : ''}`,
+      onProgress: (done, total) => { downloadingPdf.value = total > 1 ? `Page ${done} of ${total}…` : 'Creating PDF…' },
+    })
+    flash(`Downloaded a ${pages}-page PDF of ${table.rows.length} ${table.rows.length === 1 ? 'attendee' : 'attendees'}.`)
+  } catch {
+    detailError.value = 'This browser couldn’t create the PDF file. Use Print and choose “Save as PDF” instead.'
+  } finally {
+    downloadingPdf.value = ''
+  }
+}
+
+/** Print the list as shown, e.g. on paper. */
 const printAttendees = () => {
   const popup = window.open('', '_blank')
   if (!popup) { detailError.value = 'Allow pop-ups to print this report.'; return }
-  const dayText = combined.value ? 'All days' : selectedReportDay.value && multiDayReport.value ? dayLabel(selectedReportDay.value, { year: true }) : ''
-  const cell = (attendance) => `${statusWords[attendance.status]}${attendance.checked_in_at ? ` · ${escapeHtml(checkInParts(attendance.checked_in_at).time)}` : ''}`
-  const head = combined.value ? `${reportDays.value.map((day) => `<th>${escapeHtml(dayLabel(day))}</th>`).join('')}<th>Days</th>` : '<th>Status</th><th>Check-in date</th><th>Check-in time</th>'
-  const rows = attendeeRows.value.map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(row.name)}</td><td>${escapeHtml(genderLabel(row.gender))}</td>${combined.value
-    ? `${reportDays.value.map((day) => `<td>${cell(dayOf(row, day.date))}</td>`).join('')}<td>${daysPresent(row)}</td>`
-    : `<td>${statusWords[dayOf(row).status]}</td><td>${escapeHtml(checkInParts(dayOf(row).checked_in_at).date)}</td><td>${escapeHtml(checkInParts(dayOf(row).checked_in_at).time)}</td>`}</tr>`).join('')
-  const totals = stats.value ? ` · Event: ${stats.value.attended} of ${stats.value.registered} attended (male ${stats.value.male_attended}, female ${stats.value.female_attended}) · ${stats.value.check_ins} check-ins` : ''
-  const filters = filterDescription.value ? ` · Showing: ${escapeHtml(filterDescription.value)}` : ''
-  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Attendance report</title><style>body{font:14px Arial,sans-serif;color:#152238;padding:24px}h1{font-size:22px;margin:0}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:8px 10px;text-align:left;border:1px solid #dbe3ec}th{background:#f1f5f9}@media print{body{padding:0}tr{break-inside:avoid}}</style></head><body><h1>${escapeHtml(selectedEvent.value?.name)} — attendance</h1><p>${escapeHtml(dayText)}${dayText ? ' · ' : ''}${attendeeRows.value.length} listed${filters}${totals}</p><table><thead><tr><th>#</th><th>Participant</th><th>Gender</th>${head}</tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}<\/script></body></html>`)
+  const { title, subtitle, headers, rows } = reportTable()
+  const rowsHtml = rows.map((values) => `<tr>${values.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`).join('')
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Attendance report</title><style>body{font:14px Arial,sans-serif;color:#152238;padding:24px}h1{font-size:22px;margin:0}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:8px 10px;text-align:left;border:1px solid #dbe3ec}th{background:#f1f5f9}@page{size:landscape}@media print{body{padding:0}tr{break-inside:avoid}}</style></head><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p><table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}<\/script></body></html>`)
   popup.document.close()
 }
 
@@ -644,7 +684,8 @@ onMounted(loadReports)
               </select>
             </label>
             <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm rp-btn--excel" :disabled="detailLoading || !attendeeRows.length" :title="hasAttendeeFilters ? 'Export the filtered attendees, every day, with a summary sheet' : 'Export all attendees, every day, with a summary sheet'" :aria-label="`Export ${hasAttendeeFilters ? 'filtered ' : ''}attendance to Excel`" @click="exportAttendeesCsv"><AppIcon name="file-spreadsheet" :size="18" />Excel</button>
-            <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm" :disabled="detailLoading || !attendeeRows.length" title="Print the list as shown, or save it as PDF" @click="printAttendees"><AppIcon name="file-text" :size="16" />Print</button>
+            <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm rp-btn--pdf" :disabled="detailLoading || !attendeeRows.length || Boolean(downloadingPdf)" :aria-busy="Boolean(downloadingPdf)" title="Download the list as shown as a PDF file" aria-label="Download attendance as a PDF file" @click="downloadAttendeesPdf"><AppIcon name="file-text" :size="16" />{{ downloadingPdf || 'PDF' }}</button>
+            <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm" :disabled="detailLoading || !attendeeRows.length" title="Print the list as shown" @click="printAttendees"><AppIcon name="printer" :size="16" />Print</button>
             <button type="button" class="attendee-close" aria-label="Close attendee report" @click="closeAttendees"><AppIcon name="x" :size="18" /></button>
           </div>
         </header>
@@ -850,6 +891,9 @@ onMounted(loadReports)
 /* Excel export: spreadsheet-green icon beside the label. */
 .rp-btn--excel svg { color: #107c41; }
 .rp-btn--excel:not(:disabled):hover { border-color: #107c41; background: #eef7f1; }
+/* PDF export: document-red icon, like Excel's green. */
+.rp-btn--pdf svg { color: #c4314b; }
+.rp-btn--pdf:not(:disabled):hover { border-color: #c4314b; background: #fdf1f3; }
 .reports-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin: 30px 0 4px; }
 .reports-heading p:not(.admin-eyebrow) { margin: 6px 0 0; color: #7890a8; font-size: .8rem; }
 .reports-heading button { margin: 0; white-space: nowrap; }
