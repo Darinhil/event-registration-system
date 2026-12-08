@@ -14,7 +14,6 @@ const router = useRouter()
 const auth = useAuthStore()
 const store = useCheckInStore()
 const registration = ref(null)
-const photoConsent = ref(null)
 // Checking in needs the entrance token from the QR poster at the venue; it is sent with the check-in.
 const entranceToken = ref('')
 const isEntranceToken = (value) => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value)
@@ -57,21 +56,18 @@ const entranceFromScan = (value) => {
 }
 
 const focusResult = async () => { await nextTick(); resultHeading.value?.focus() }
-// Scanning the entrance QR checks people in straight away; there is no "Check me in" to tap. The media question
-// is asked once: on later days of the event the earlier answer is used, so nothing needs tapping at all.
-const answeredConsentBefore = (item) => (item?.attendance_days || []).some((day) => day.checked_in_at)
+// Scanning the entrance QR checks people in straight away: nothing to tap. No media consent is asked here, so the
+// answer stored with the registration is left as it is.
 const resolveRegistration = async (token) => {
   entranceToken.value = token
   lookupError.value = ''
   unregisteredEvent.value = null
   resolving.value = true
   registration.value = null
-  photoConsent.value = null
   store.reset()
   try {
     await store.preview({ entrance_token: token })
     registration.value = store.registration
-    if (!registration.value?.checked_in_at && answeredConsentBefore(registration.value)) photoConsent.value = Boolean(registration.value.photo_consent)
   } catch (error) {
     const status = error.response?.status
     if (status === 404) unregisteredEvent.value = error.response.data?.event || null
@@ -84,7 +80,7 @@ const resolveRegistration = async (token) => {
     resolving.value = false
     focusResult()
   }
-  if (photoConsent.value !== null) await confirm()
+  if (registration.value && !registration.value.checked_in_at) await confirm()
 }
 
 /** Deep link from the entrance QR, opened by the phone's camera app: /check-in?e=<token>. */
@@ -102,16 +98,12 @@ const onCameraError = (message) => { cameraError.value = message; cameraReady.va
 const retryCamera = () => { cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
 
 const confirm = async () => {
-  if (!registration.value || photoConsent.value === null || store.loading) return
+  if (!registration.value || store.loading) return
   try {
-    await store.submit(registration.value.qr_token, entranceToken.value, photoConsent.value)
+    await store.submit(registration.value.qr_token, entranceToken.value, null)
     focusResult()
     auth.fetchMe().catch(() => {}) // drop this event from "Your upcoming events"
   } catch { /* the message is shown on the card */ }
-}
-const chooseConsent = async (value) => {
-  photoConsent.value = value
-  await confirm()
 }
 // Signed in with the wrong account: sign out and come straight back to this check-in after signing in.
 const switchAccount = async () => {
@@ -119,7 +111,7 @@ const switchAccount = async () => {
   await auth.logout()
   router.replace({ path: '/login', query: { redirect: back } })
 }
-const reset = () => { registration.value = null; photoConsent.value = null; lookupError.value = ''; unregisteredEvent.value = null; entranceToken.value = ''; store.reset(); cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
+const reset = () => { registration.value = null; lookupError.value = ''; unregisteredEvent.value = null; entranceToken.value = ''; store.reset(); cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
 const steps = [
   { icon: 'pin', title: 'Find the check-in QR', text: 'It’s on the poster or screen at the venue entrance.' },
   { icon: 'scan', title: 'Scan it', text: 'Use your phone’s camera app, or the scanner on this page.' },
@@ -177,19 +169,6 @@ const steps = [
               <RouterLink v-if="unregisteredEvent?.can_register && lookupError === 'You’re not registered for this event.'" class="ci-btn ci-btn--primary" :to="{ path: `/events/${unregisteredEvent.id}/register`, query: { checkin: entranceToken } }"><AppIcon name="pen" :size="16" />Register for this event</RouterLink>
               <RouterLink v-else-if="lookupError.startsWith('You’re not registered')" class="ci-btn ci-btn--primary" to="/">Browse events</RouterLink>
               <button v-else-if="entranceToken" type="button" class="ci-btn ci-btn--primary" @click="resolveRegistration(entranceToken)"><AppIcon name="refresh" :size="16" />Try again</button>
-            </div>
-          </section>
-
-          <!-- Consent is collected before the registration details are revealed. -->
-          <section v-else-if="registration && !justCheckedIn && !alreadyIn && photoConsent === null" class="ci-card ci-consent" aria-labelledby="ci-consent-title">
-            <p class="ci-eyebrow">Please choose before continuing</p>
-            <h2 id="ci-consent-title" ref="resultHeading" tabindex="-1">Media consent</h2>
-            <p class="ci-consent__text" lang="km">ខ្ញុំយល់ព្រមឲ្យអ្នករៀបចំប្រើប្រាស់រូបថត វីដេអូរ សំឡេង និងសារនានារបស់ខ្ញុំសម្រាប់ប្រើប្រាស់ក្នុងរបាយការណ៍ និងការផ្សព្វផ្សាយជាសាធារណៈបាន</p>
-            <p class="ci-consent__text">I agree for the event host to use my photos, video, voice and message for communication purpose.</p>
-            <p class="ci-consent__note">Your choice will not affect your ability to check in.</p>
-            <div class="ci-consent__actions">
-              <button type="button" class="ci-btn ci-btn--primary" @click="chooseConsent(true)">Yes</button>
-              <button type="button" class="ci-btn ci-btn--ghost" @click="chooseConsent(false)">No</button>
             </div>
           </section>
 
@@ -314,12 +293,6 @@ const steps = [
 /* Confirm */
 .ci-confirm { display: grid; gap: 14px; padding: 24px; }
 .ci-confirm h2 { margin: 0; font-size: 1.4rem; font-weight: 700; outline: 0; }
-.ci-consent { display: grid; gap: 12px; padding: 24px; }
-.ci-consent h2 { margin: 0; font-size: 1.4rem; font-weight: 700; outline: 0; }
-.ci-consent__text { margin: 0; color: var(--ci-text); font-size: .96rem; line-height: 1.65; overflow-wrap: anywhere; }
-.ci-consent__note { margin: 0; color: var(--ci-muted); font-size: .88rem; }
-.ci-consent__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
-.ci-consent__actions .ci-btn { min-height: 50px; font-size: 1rem; }
 .ci-facts { display: grid; gap: 4px; margin: -6px 0 0; padding: 0; list-style: none; color: var(--ci-muted); font-size: .92rem; }
 .ci-facts li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .ci-facts li > svg { flex: none; margin-top: 2px; }
