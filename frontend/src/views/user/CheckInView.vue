@@ -54,6 +54,9 @@ const entranceFromScan = (value) => {
 }
 
 const focusResult = async () => { await nextTick(); resultHeading.value?.focus() }
+// Scanning the entrance QR checks people in straight away; there is no "Check me in" to tap. The media question
+// is asked once: on later days of the event the earlier answer is used, so nothing needs tapping at all.
+const answeredConsentBefore = (item) => (item?.attendance_days || []).some((day) => day.checked_in_at)
 const resolveRegistration = async (token) => {
   entranceToken.value = token
   lookupError.value = ''
@@ -64,6 +67,7 @@ const resolveRegistration = async (token) => {
   try {
     await store.preview({ entrance_token: token })
     registration.value = store.registration
+    if (!registration.value?.checked_in_at && answeredConsentBefore(registration.value)) photoConsent.value = Boolean(registration.value.photo_consent)
   } catch (error) {
     const status = error.response?.status
     lookupError.value = !error.response ? 'We couldn’t reach the server. Check your connection and try again.'
@@ -75,6 +79,7 @@ const resolveRegistration = async (token) => {
     resolving.value = false
     focusResult()
   }
+  if (photoConsent.value !== null) await confirm()
 }
 
 /** Deep link from the entrance QR, opened by the phone's camera app: /check-in?e=<token>. */
@@ -101,13 +106,13 @@ const confirm = async () => {
 }
 const chooseConsent = async (value) => {
   photoConsent.value = value
-  await focusResult()
+  await confirm()
 }
 const reset = () => { registration.value = null; photoConsent.value = null; lookupError.value = ''; entranceToken.value = ''; store.reset(); cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
 const steps = [
   { icon: 'pin', title: 'Find the check-in QR', text: 'It’s on the poster or screen at the venue entrance.' },
   { icon: 'scan', title: 'Scan it', text: 'Use your phone’s camera app, or the scanner on this page.' },
-  { icon: 'check-circle', title: 'Confirm', text: 'Check your details, then tap “Check me in”.' },
+  { icon: 'check-circle', title: 'You’re checked in', text: 'It happens straight away — there’s nothing else to tap.' },
 ]
 </script>
 
@@ -182,7 +187,13 @@ const steps = [
             </div>
           </section>
 
-          <!-- 2. Confirm -->
+          <!-- Checking in (straight after the scan, or the media answer) -->
+          <section v-else-if="store.loading" class="ci-card ci-state" aria-busy="true">
+            <span class="ci-icon"><AppIcon name="refresh" :size="26" class="ci-spin" /></span>
+            <h2 ref="resultHeading" tabindex="-1">Checking you in…</h2>
+          </section>
+
+          <!-- 2. Only if checking in didn't work: the reason, and a button to try again -->
           <section v-else class="ci-card ci-confirm" aria-labelledby="ci-confirm-title">
             <p class="ci-eyebrow">Registration found</p>
             <h2 id="ci-confirm-title" ref="resultHeading" tabindex="-1">{{ registration.event_name }}</h2>
@@ -202,7 +213,7 @@ const steps = [
             </details>
             <p v-if="store.error" class="ci-alert" role="alert"><AppIcon name="alert-circle" :size="18" />{{ store.error }}</p>
             <button type="button" class="ci-btn ci-btn--primary ci-btn--lg" :disabled="store.loading" :aria-busy="store.loading" @click="confirm">
-              <AppIcon :name="store.loading ? 'refresh' : 'check'" :size="18" :class="{ 'ci-spin': store.loading }" />{{ store.loading ? 'Checking you in…' : 'Check me in' }}
+              <AppIcon :name="store.loading ? 'refresh' : 'check'" :size="18" :class="{ 'ci-spin': store.loading }" />{{ store.loading ? 'Checking you in…' : 'Try again' }}
             </button>
             <button type="button" class="ci-btn ci-btn--text" @click="reset">This isn’t my event — scan again</button>
           </section>
