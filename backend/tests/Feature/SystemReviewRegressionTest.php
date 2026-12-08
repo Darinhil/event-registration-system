@@ -125,6 +125,22 @@ class SystemReviewRegressionTest extends TestCase
         $this->register($twin)->assertCreated()->assertJsonPath('data.registration_code', 'FORUM-005');
     }
 
+    public function test_long_event_names_get_short_registration_codes(): void
+    {
+        Sanctum::actingAs(User::factory()->create());
+        $workshop = $this->event(['name' => 'Example: Youth Climate Leadership Workshop 2027', 'form_config' => ['settings' => ['one_per_account' => false]]]);
+        $forum = $this->event(['name' => 'Climate Action & Environmental Education Forum 2026']);
+
+        // A code given before the change keeps its old, long form; new ones are short.
+        $old = $this->register($workshop)->assertCreated()->json('data.id');
+        Registration::whereKey($old)->update(['registration_code' => 'EXAMPLE-YOUTH-CLIMATE-LEADERSHIP-WORKSHOP-2027-001']);
+
+        $this->register($workshop)->assertCreated()->assertJsonPath('data.registration_code', 'EYCLW27-001');
+        $this->register($workshop)->assertCreated()->assertJsonPath('data.registration_code', 'EYCLW27-002');
+        $this->register($forum)->assertCreated()->assertJsonPath('data.registration_code', 'CAEEF26-001');
+        $this->assertSame('EXAMPLE-YOUTH-CLIMATE-LEADERSHIP-WORKSHOP-2027-001', Registration::find($old)->registration_code);
+    }
+
     public function test_attendance_check_in_filter_only_looks_at_the_selected_event(): void
     {
         Sanctum::actingAs($this->admin());

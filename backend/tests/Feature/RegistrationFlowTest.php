@@ -36,7 +36,7 @@ class RegistrationFlowTest extends TestCase
     public function test_email_cannot_register_twice_for_same_event(): void
     {
         $user = User::factory()->create(); $event = $this->event(); Sanctum::actingAs($user);
-        $this->postJson('/api/registrations', $this->payload($event, 'sokha@gmail.com'))->assertCreated()->assertJsonPath('data.registration_code', 'CLIMATE-YOUTH-FORUM-2025-001')->assertJsonPath('data.qr_token', fn (string $token): bool => (bool) preg_match('/^[0-9a-f-]{36}$/', $token));
+        $this->postJson('/api/registrations', $this->payload($event, 'sokha@gmail.com'))->assertCreated()->assertJsonPath('data.registration_code', 'CYF25-001')->assertJsonPath('data.qr_token', fn (string $token): bool => (bool) preg_match('/^[0-9a-f-]{36}$/', $token));
         $this->postJson('/api/registrations', $this->payload($event, 'sokha@gmail.com'))->assertStatus(422)->assertJsonValidationErrors('email');
     }
 
