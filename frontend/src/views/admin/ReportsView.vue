@@ -202,20 +202,46 @@ const exportReport = async () => {
 }
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
-const exportReportPdf = () => {
+// The event list as shown (search and filters applied), for the PDF file and the print view alike.
+const eventsTable = () => ({
+  title: 'Event reports',
+  subtitle: `${filteredReports.value.length} ${filteredReports.value.length === 1 ? 'event' : 'events'} · ${hasFilters.value ? 'Filtered report' : 'All events'}`,
+  headers: ['Event', 'Status', 'Starts', 'Registered', 'Checked in', 'No-show', 'Attendance'],
+  rows: filteredReports.value.map((row) => [
+    row.name, `${statusLabel(row.status)} · ${phaseLabels[phaseOf(row)]}`, excelDate(row.starts_at),
+    Number(row.registrations || 0), Number(row.checked_in || 0), row.no_show == null ? 'Not ended' : Number(row.no_show),
+    hasStarted(row) ? `${Number(row.attendance_rate || 0)}%` : 'Not started',
+  ]),
+})
+
+/** Downloads the event list as a .pdf file straight away (Print needs the browser's "Save as PDF"). */
+const exportReportPdf = async () => {
   if (exportingPdf.value || !filteredReports.value.length) return
   exportingPdf.value = true
   exportError.value = ''
+  try {
+    const table = eventsTable()
+    await downloadTablePdf({ ...table, fileName: `event-reports${hasFilters.value ? '-filtered' : ''}-${today()}` })
+    flash(`Downloaded a PDF of ${table.rows.length} ${table.rows.length === 1 ? 'event' : 'events'}.`)
+  } catch {
+    exportError.value = 'This browser couldn’t create the PDF file. Use Print and choose “Save as PDF” instead.'
+  } finally {
+    exportingPdf.value = false
+  }
+}
+
+const printReport = () => {
+  if (!filteredReports.value.length) return
+  exportError.value = ''
   const popup = window.open('', '_blank')
   if (!popup) {
-    exportError.value = 'Allow pop-ups to print this report as a PDF.'
-    exportingPdf.value = false
+    exportError.value = 'Allow pop-ups to print this report.'
     return
   }
-  const rows = filteredReports.value.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${escapeHtml(statusLabel(row.status))}</td><td>${Number(row.registrations || 0)}</td><td>${Number(row.checked_in || 0)}</td><td>${row.no_show == null ? 'Not ended' : Number(row.no_show)}</td></tr>`).join('')
-  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Event reports</title><style>body{font:14px Arial,sans-serif;color:#152238;padding:24px}h1{font-size:22px}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:10px;text-align:left;border:1px solid #dbe3ec}th{background:#f1f5f9}@media print{body{padding:0}tr{break-inside:avoid}}</style></head><body><h1>Event reports</h1><p>${filteredReports.value.length} events · ${hasFilters.value ? 'Filtered report' : 'All events'}</p><table><thead><tr><th>Event</th><th>Status</th><th>Registered</th><th>Checked in</th><th>No-show</th></tr></thead><tbody>${rows}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}<\/script></body></html>`)
+  const { title, subtitle, headers, rows } = eventsTable()
+  const rowsHtml = rows.map((values) => `<tr>${values.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`).join('')
+  popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:14px Arial,sans-serif;color:#152238;padding:24px}h1{font-size:22px}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:10px;text-align:left;border:1px solid #dbe3ec}th{background:#f1f5f9}@media print{body{padding:0}tr{break-inside:avoid}}</style></head><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p><table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}<\/script></body></html>`)
   popup.document.close()
-  exportingPdf.value = false
 }
 
 /* ---------- Per-event attendee report ---------- */
@@ -539,13 +565,17 @@ onMounted(loadReports)
       <header class="rp-head">
         <div>
           <h1>Reports</h1>
+          <p>Registrations and attendance for your events. Select an event to see who came on each day.</p>
         </div>
-        <div class="rp-export-actions">
-          <button type="button" class="rp-btn rp-btn--primary" :disabled="loading || exporting || !filteredReports.length" :aria-busy="exporting" :title="hasFilters ? 'Exports only the events matching your filters' : 'Exports every event in the report'" @click="exportReport">
-            <AppIcon name="download" :size="17" />{{ exporting ? 'Exporting…' : 'Excel' }}
+        <div class="rp-export-actions" role="group" aria-label="Export the event list">
+          <button type="button" class="rp-btn rp-btn--secondary rp-btn--excel" :disabled="loading || exporting || !filteredReports.length" :aria-busy="exporting" :title="hasFilters ? 'Exports only the events matching your filters' : 'Exports every event in the report'" @click="exportReport">
+            <AppIcon name="file-spreadsheet" :size="17" />{{ exporting ? 'Exporting…' : 'Excel' }}
           </button>
-          <button type="button" class="rp-btn rp-btn--primary" :disabled="loading || exportingPdf || !filteredReports.length" :aria-busy="exportingPdf" title="Print or save the report as PDF" @click="exportReportPdf">
-            <AppIcon name="file-text" :size="17" />PDF
+          <button type="button" class="rp-btn rp-btn--secondary rp-btn--pdf" :disabled="loading || exportingPdf || !filteredReports.length" :aria-busy="exportingPdf" title="Download the event list as a PDF file" aria-label="Download the event list as a PDF file" @click="exportReportPdf">
+            <AppIcon name="file-text" :size="17" />{{ exportingPdf ? 'Creating PDF…' : 'PDF' }}
+          </button>
+          <button type="button" class="rp-btn rp-btn--secondary" :disabled="loading || !filteredReports.length" title="Print the event list" @click="printReport">
+            <AppIcon name="printer" :size="17" />Print
           </button>
         </div>
       </header>
@@ -648,7 +678,10 @@ onMounted(loadReports)
                   <strong>{{ Number(row.registrations || 0).toLocaleString() }}</strong>
                   <span v-if="row.capacity" class="rp-sub" :title="`${capacityPercent(row)}% of capacity`">of {{ Number(row.capacity).toLocaleString() }} · {{ capacityPercent(row) }}%</span>
                 </td>
-                <td data-label="Checked in" class="rp-num"><strong>{{ Number(row.checked_in || 0).toLocaleString() }}</strong></td>
+                <td data-label="Checked in" class="rp-num">
+                  <strong>{{ Number(row.checked_in || 0).toLocaleString() }}</strong>
+                  <span v-if="hasStarted(row)" class="rp-sub rp-rate" :class="`is-${rateTone(row.attendance_rate)}`">{{ Number(row.attendance_rate || 0) }}% attended</span>
+                </td>
                 <td data-label="No-show" class="rp-num">
                   <strong v-if="row.no_show !== null && row.no_show !== undefined">{{ Number(row.no_show).toLocaleString() }}</strong>
                   <span v-else class="rp-sub" title="No-shows are counted once the event has ended">Not ended</span>
@@ -665,65 +698,58 @@ onMounted(loadReports)
       </section>
 
       <article v-if="selectedEvent" id="rp-attendees" ref="attendeePanel" tabindex="-1" class="reports-panel attendee-report-panel" aria-labelledby="rp-attendees-title">
-        <header class="reports-toolbar">
-          <div>
-            <p class="admin-eyebrow">Attendee report</p>
+        <header class="att-head">
+          <div class="att-head__title">
+            <p class="att-eyebrow"><AppIcon name="users" :size="14" />Attendee report</p>
             <h2 id="rp-attendees-title">{{ selectedEvent.name }}</h2>
-            <p v-if="detail && !detailLoading"><template v-if="selectedReportDay && multiDayReport">{{ dayLabel(selectedReportDay, { year: true }) }} · </template><template v-else-if="combined">All days · </template>{{ summary.checked_in }} {{ combined ? 'attended at least one day' : 'present' }} · {{ summary.total }} registered<template v-if="hasAttendeeFilters"> · {{ attendeeRows.length }} shown</template></p>
+            <p v-if="detail && !detailLoading" class="att-head__meta"><template v-if="selectedReportDay && multiDayReport">{{ dayLabel(selectedReportDay, { year: true }) }} · </template><template v-else-if="combined">All days · </template>{{ summary.checked_in }} {{ combined ? 'attended at least one day' : 'present' }} · {{ summary.total }} registered<template v-if="hasAttendeeFilters"> · {{ attendeeRows.length }} shown</template></p>
           </div>
-          <div class="reports-tools">
-            <label class="reports-search">
-              <AppIcon name="search" :size="15" />
-              <input v-model="attendeeSearch" type="search" placeholder="Search attendees…" aria-label="Search attendees in this event" title="Search by name, email, phone, or registration code" />
-            </label>
-            <label v-if="multiDayReport" class="reports-day-select">
-              <span class="sr-only">Day</span>
-              <select v-model="attendeeDay" aria-label="Filter attendees by day">
-                <option value="all">All days (combined)</option>
-                <option v-for="day in reportDays" :key="day.date" :value="day.date">{{ dayLabel(day) }}</option>
-              </select>
-            </label>
-            <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm rp-btn--excel" :disabled="detailLoading || !attendeeRows.length" :title="hasAttendeeFilters ? 'Export the filtered attendees, every day, with a summary sheet' : 'Export all attendees, every day, with a summary sheet'" :aria-label="`Export ${hasAttendeeFilters ? 'filtered ' : ''}attendance to Excel`" @click="exportAttendeesCsv"><AppIcon name="file-spreadsheet" :size="18" />Excel</button>
+          <div class="att-actions" role="group" aria-label="Export attendance">
+            <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm rp-btn--excel" :disabled="detailLoading || !attendeeRows.length" :title="hasAttendeeFilters ? 'Export the filtered attendees, every day, with a summary sheet' : 'Export all attendees, every day, with a summary sheet'" :aria-label="`Export ${hasAttendeeFilters ? 'filtered ' : ''}attendance to Excel`" @click="exportAttendeesCsv"><AppIcon name="file-spreadsheet" :size="17" />Excel</button>
             <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm rp-btn--pdf" :disabled="detailLoading || !attendeeRows.length || Boolean(downloadingPdf)" :aria-busy="Boolean(downloadingPdf)" title="Download the list as shown as a PDF file" aria-label="Download attendance as a PDF file" @click="downloadAttendeesPdf"><AppIcon name="file-text" :size="16" />{{ downloadingPdf || 'PDF' }}</button>
             <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm" :disabled="detailLoading || !attendeeRows.length" title="Print the list as shown" @click="printAttendees"><AppIcon name="printer" :size="16" />Print</button>
-            <button type="button" class="attendee-close" aria-label="Close attendee report" @click="closeAttendees"><AppIcon name="x" :size="18" /></button>
+            <button type="button" class="att-close" aria-label="Close attendee report" title="Close" @click="closeAttendees"><AppIcon name="x" :size="18" /></button>
           </div>
         </header>
 
         <!-- Whole-event attendance: unique people and total check-ins are counted separately. -->
         <dl v-if="stats && !detailLoading" class="att-summary" aria-label="Attendance summary">
           <div class="att-stat">
-            <dt>Registered</dt>
+            <dt><span class="att-stat__icon"><AppIcon name="users" :size="16" /></span>Registered</dt>
             <dd>{{ stats.registered.toLocaleString() }}</dd>
             <p>{{ stats.male_registered }} male · {{ stats.female_registered }} female<template v-if="stats.unknown_registered + stats.other_registered"> · {{ stats.unknown_registered + stats.other_registered }} other / not stated</template></p>
           </div>
           <div class="att-stat att-stat--in">
-            <dt>Attended</dt>
-            <dd>{{ stats.attended.toLocaleString() }}</dd>
-            <p>{{ percent(stats.attended, stats.registered) }}% · came at least one day</p>
+            <dt><span class="att-stat__icon"><AppIcon name="user-check" :size="16" /></span>Attended</dt>
+            <dd>{{ stats.attended.toLocaleString() }}<small>{{ percent(stats.attended, stats.registered) }}%</small></dd>
+            <p>came at least one day</p>
+            <span class="att-meter" role="presentation"><span :style="{ width: `${percent(stats.attended, stats.registered)}%` }" /></span>
           </div>
           <div class="att-stat">
-            <dt>Total check-ins</dt>
+            <dt><span class="att-stat__icon"><AppIcon name="calendar-check" :size="16" /></span>Total check-ins</dt>
             <dd>{{ stats.check_ins.toLocaleString() }}</dd>
             <p>across {{ stats.days }} {{ stats.days === 1 ? 'day' : 'days' }} · one per person per day</p>
           </div>
           <div class="att-stat att-stat--male">
-            <dt><i aria-hidden="true" />Male attended</dt>
-            <dd>{{ stats.male_attended.toLocaleString() }}</dd>
-            <p>of {{ stats.male_registered }} registered · {{ percent(stats.male_attended, stats.male_registered) }}%</p>
+            <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>Male attended</dt>
+            <dd>{{ stats.male_attended.toLocaleString() }}<small>{{ percent(stats.male_attended, stats.male_registered) }}%</small></dd>
+            <p>of {{ stats.male_registered }} male registered</p>
             <span class="att-meter" role="presentation"><span :style="{ width: `${percent(stats.male_attended, stats.male_registered)}%` }" /></span>
           </div>
           <div class="att-stat att-stat--female">
-            <dt><i aria-hidden="true" />Female attended</dt>
-            <dd>{{ stats.female_attended.toLocaleString() }}</dd>
-            <p>of {{ stats.female_registered }} registered · {{ percent(stats.female_attended, stats.female_registered) }}%</p>
+            <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>Female attended</dt>
+            <dd>{{ stats.female_attended.toLocaleString() }}<small>{{ percent(stats.female_attended, stats.female_registered) }}%</small></dd>
+            <p>of {{ stats.female_registered }} female registered</p>
             <span class="att-meter" role="presentation"><span :style="{ width: `${percent(stats.female_attended, stats.female_registered)}%` }" /></span>
           </div>
         </dl>
 
         <!-- One column per event day; select a day to show only that day's check-ins below. -->
         <section v-if="reportDays.length && !detailLoading" class="att-daily" aria-labelledby="att-daily-title">
-          <h3 id="att-daily-title">Daily attendance</h3>
+          <div class="att-section-head">
+            <h3 id="att-daily-title">Daily attendance</h3>
+            <p>Select a day to show only that day below.</p>
+          </div>
           <div class="att-daily__wrap">
             <table class="att-daily__table">
               <thead>
@@ -731,7 +757,7 @@ onMounted(loadReports)
                   <th scope="col">Attendance</th>
                   <th v-for="day in reportDays" :key="day.date" scope="col">
                     <button type="button" class="att-day-btn" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" :title="attendeeDay === day.date ? 'Show all days' : `Show only ${dayLabel(day)}`" @click="attendeeDay = attendeeDay === day.date ? 'all' : day.date">
-                      <strong>{{ dayColumnLabel(day) }}<small v-if="day.is_today">Today</small></strong>
+                      <strong>{{ dayColumnLabel(day) }}<small v-if="day.is_today" class="att-today">Today</small></strong>
                       <span>{{ formatDay(day.date, { year: true }) }}</span>
                     </button>
                   </th>
@@ -741,16 +767,46 @@ onMounted(loadReports)
                 <tr><th scope="row">Registered</th><td v-for="day in reportDays" :key="day.date">{{ day.registered }}</td></tr>
                 <tr class="is-male"><th scope="row"><i aria-hidden="true" />Male present</th><td v-for="day in reportDays" :key="day.date">{{ day.male_present ?? '—' }}</td></tr>
                 <tr class="is-female"><th scope="row"><i aria-hidden="true" />Female present</th><td v-for="day in reportDays" :key="day.date">{{ day.female_present ?? '—' }}</td></tr>
-                <tr class="is-total"><th scope="row">Total present</th><td v-for="day in reportDays" :key="day.date">{{ day.present }}<small>{{ day.rate }}%</small></td></tr>
-                <tr><th scope="row">Absent / not yet</th><td v-for="day in reportDays" :key="day.date"><span v-if="day.is_past" class="is-absent">{{ day.absent }} absent</span><span v-else class="is-pending">{{ day.not_yet }} not yet</span></td></tr>
+                <tr class="is-total">
+                  <th scope="row">Total present</th>
+                  <td v-for="day in reportDays" :key="day.date">
+                    <span class="att-total"><b>{{ day.present }}</b><span class="att-rate" role="presentation"><span :style="{ width: `${Math.min(100, day.rate)}%` }" /></span><small>{{ day.rate }}%</small></span>
+                  </td>
+                </tr>
+                <tr><th scope="row">Absent / not yet</th><td v-for="day in reportDays" :key="day.date"><span v-if="day.is_past" class="att-tag is-absent">{{ day.absent }} absent</span><span v-else class="att-tag is-pending">{{ day.not_yet }} not yet</span></td></tr>
               </tbody>
             </table>
           </div>
+          <!-- Phones: one card per day instead of a table that scrolls sideways. -->
+          <div class="att-daycards" role="group" aria-label="Daily attendance by day">
+            <button v-for="day in reportDays" :key="day.date" type="button" class="att-daycard" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" @click="attendeeDay = attendeeDay === day.date ? 'all' : day.date">
+              <span class="att-daycard__head"><strong>{{ dayColumnLabel(day) }}</strong><small v-if="day.is_today" class="att-today">Today</small><span>{{ formatDay(day.date) }}</span></span>
+              <span class="att-daycard__total"><b>{{ day.present }}</b> of {{ day.registered }} present · {{ day.rate }}%</span>
+              <span class="att-rate" role="presentation"><span :style="{ width: `${Math.min(100, day.rate)}%` }" /></span>
+              <span class="att-daycard__split">
+                <span class="is-male"><i aria-hidden="true" />{{ day.male_present ?? '—' }} male</span>
+                <span class="is-female"><i aria-hidden="true" />{{ day.female_present ?? '—' }} female</span>
+                <span v-if="day.is_past" class="att-tag is-absent">{{ day.absent }} absent</span>
+                <span v-else class="att-tag is-pending">{{ day.not_yet }} not yet</span>
+              </span>
+            </button>
+          </div>
         </section>
 
-        <div v-if="detail && !detailLoading" class="att-filters" role="group" aria-label="Filter attendees">
+        <div v-if="detail && !detailLoading" class="att-filters" role="group" aria-label="Search and filter attendees">
+          <label class="att-search" :class="{ 'is-active': attendeeSearch.trim() }">
+            <AppIcon name="search" :size="16" />
+            <input v-model="attendeeSearch" type="search" placeholder="Search name, phone, email or code" aria-label="Search attendees in this event" />
+          </label>
+          <label v-if="multiDayReport" class="att-filter" :class="{ 'is-active': attendeeDay !== 'all' }">
+            <span class="sr-only">Day</span>
+            <select v-model="attendeeDay" aria-label="Show one day or all days">
+              <option value="all">All days</option>
+              <option v-for="day in reportDays" :key="day.date" :value="day.date">{{ dayLabel(day) }}</option>
+            </select>
+          </label>
           <label class="att-filter" :class="{ 'is-active': attendeeShow !== 'all' }">
-            <span>Show</span>
+            <span class="sr-only">Show</span>
             <select v-model="attendeeShow" aria-label="Filter by attendance">
               <option v-for="option in showOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
             </select>
@@ -768,8 +824,10 @@ onMounted(loadReports)
               </select>
             </label>
           </template>
-          <button v-if="hasAttendeeFilters" type="button" class="rp-btn rp-btn--text" @click="clearAttendeeFilters"><AppIcon name="filter-x" :size="16" />Clear filters</button>
-          <span class="att-count" aria-live="polite">{{ attendeeRows.length }} of {{ summary.total }} shown</span>
+          <span class="att-count" aria-live="polite">
+            <b>{{ attendeeRows.length }}</b> of {{ summary.total }} shown
+            <button v-if="hasAttendeeFilters" type="button" class="rp-btn rp-btn--text" @click="clearAttendeeFilters"><AppIcon name="filter-x" :size="15" />Clear</button>
+          </span>
         </div>
 
         <p v-if="detailError" class="inline-error attendee-inline-error" role="alert">{{ detailError }} <button type="button" @click="loadAttendees">Retry</button></p>
@@ -786,7 +844,7 @@ onMounted(loadReports)
                 <th scope="col">Code</th>
                 <template v-if="combined">
                   <th v-for="day in reportDays" :key="day.date" scope="col">{{ dayColumnLabel(day) }}<small>{{ formatDay(day.date) }}</small></th>
-                  <th scope="col" class="rp-num">Days</th>
+                  <th scope="col">Attended</th>
                 </template>
                 <template v-else>
                   <th scope="col">Status</th>
@@ -805,20 +863,23 @@ onMounted(loadReports)
                       <strong>{{ row.name || 'Unnamed attendee' }}</strong>
                     </div>
                   </td>
-                  <td><span class="gender-tag" :class="`is-${row.gender || 'unknown'}`">{{ genderLabel(row.gender) }}</span></td>
-                  <td>{{ row.phone || '—' }}<small v-if="row.email">{{ row.email }}</small></td>
-                  <td class="att-code">{{ row.registration_code || row.id }}</td>
+                  <td class="att-gender-cell" data-label="Gender"><span class="gender-tag" :class="`is-${row.gender || 'unknown'}`">{{ genderLabel(row.gender) }}</span></td>
+                  <td class="att-contact" data-label="Contact">{{ row.phone || '—' }}<small v-if="row.email">{{ row.email }}</small></td>
+                  <td class="att-code" data-label="Code">{{ row.registration_code || row.id }}</td>
                   <template v-if="combined">
-                    <td v-for="day in reportDays" :key="day.date">
+                    <td v-for="day in reportDays" :key="day.date" class="att-day-cell" :data-label="`${dayColumnLabel(day)} · ${formatDay(day.date)}`">
                       <span class="checkin-pill" :class="statusClass[dayOf(row, day.date).status]">{{ statusWords[dayOf(row, day.date).status] }}</span>
                       <small v-if="dayOf(row, day.date).checked_in_at">{{ checkInParts(dayOf(row, day.date).checked_in_at).time }}</small>
                     </td>
-                    <td class="rp-num"><strong>{{ daysPresent(row) }}</strong><small>of {{ eventDayList.length || reportDays.length }}</small></td>
+                    <td class="att-days-cell" data-label="Attended">
+                      <span class="att-days"><b>{{ daysPresent(row) }}</b>/{{ eventDayList.length || reportDays.length }}</span>
+                      <span class="att-rate att-rate--sm" role="presentation"><span :style="{ width: `${percent(daysPresent(row), eventDayList.length || reportDays.length)}%` }" /></span>
+                    </td>
                   </template>
                   <template v-else>
-                    <td><span class="checkin-pill" :class="statusClass[dayOf(row).status]">{{ statusWords[dayOf(row).status] }}</span></td>
-                    <td>{{ dayOf(row).checked_in_at ? formatDate(dayOf(row).checked_in_at) : '—' }}</td>
-                    <td>{{ dayOf(row).checked_in_at ? (dayOf(row).checked_in_by || 'Self check-in') : '—' }}</td>
+                    <td class="att-day-cell" data-label="Status"><span class="checkin-pill" :class="statusClass[dayOf(row).status]">{{ statusWords[dayOf(row).status] }}</span></td>
+                    <td data-label="Checked in at">{{ dayOf(row).checked_in_at ? formatDate(dayOf(row).checked_in_at) : '—' }}</td>
+                    <td data-label="By">{{ dayOf(row).checked_in_at ? (dayOf(row).checked_in_by || 'Self check-in') : '—' }}</td>
                   </template>
                   <td class="attendee-expand-cell"><button type="button" class="attendee-expand-btn" :aria-expanded="expandedId === row.id" :aria-label="`${expandedId === row.id ? 'Hide' : 'Show'} details for ${row.name || 'attendee'}`" @click.stop="toggleProfile(row)"><AppIcon :name="expandedId === row.id ? 'chevron-down' : 'chevron-right'" :size="16" /></button></td>
                 </tr>
@@ -886,185 +947,245 @@ onMounted(loadReports)
 </template>
 
 <style scoped>
-.reports-page { display: grid; gap: 18px; max-width: 1280px; }
-.rp-export-actions { display: flex; align-items: center; gap: 10px; }
-/* Excel export: spreadsheet-green icon beside the label. */
+/* One set of colours for the whole page: blue = male, pink = female, green = present, red = absent,
+   amber = not yet checked in. Dark shades for text (readable on white), lighter ones for bars and dots. */
+.reports-page {
+  --ink: #0f1c2e; --text: #33475c; --muted: #5f7286; --faint: #8295aa; --line: #e3eaf0; --soft: #f7f9fb;
+  --male: #2563eb; --male-text: #1d4ed8; --male-bg: #eff6ff;
+  --female: #db2777; --female-text: #be185d; --female-bg: #fdf2f8;
+  --present: #10a36f; --present-text: #047857; --present-bg: #e6f7ef;
+  --absent: #dc2626; --absent-text: #b42318; --absent-bg: #fdeceb;
+  --pending-text: #8a5a06; --pending-bg: #fff4dc;
+  display: grid; gap: 18px; max-width: 1280px;
+}
+.rp-export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Export buttons: spreadsheet-green Excel, document-red PDF. */
 .rp-btn--excel svg { color: #107c41; }
-.rp-btn--excel:not(:disabled):hover { border-color: #107c41; background: #eef7f1; }
-/* PDF export: document-red icon, like Excel's green. */
+.rp-btn--excel:not(:disabled):hover { border-color: #107c41; background: #eef7f1; color: #0f1c2e; }
 .rp-btn--pdf svg { color: #c4314b; }
-.rp-btn--pdf:not(:disabled):hover { border-color: #c4314b; background: #fdf1f3; }
-.reports-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin: 30px 0 4px; }
-.reports-heading p:not(.admin-eyebrow) { margin: 6px 0 0; color: #7890a8; font-size: .8rem; }
-.reports-heading button { margin: 0; white-space: nowrap; }
-.reports-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.reports-metrics .metric-card { margin: 0; }
-.reports-panel { padding: 0 0 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: #fff; box-shadow: var(--ui-shadow); }
-.reports-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 22px 14px; }
-.reports-toolbar h2 { margin: 0; color: #16345f; font-size: 1rem; }
-.reports-toolbar p { margin: 4px 0 0; color: #8295aa; font-size: .7rem; }
-.reports-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
-.reports-tools .secondary-button { margin: 0; height: 38px; padding: 0 14px; display: inline-flex; align-items: center; font-size: .7rem; white-space: nowrap; }
-.attendee-close { margin: 0; height: 38px; padding: 0 12px; border: 1px solid #dce8f4; border-radius: 8px; background: #fff; color: #7890a8; display: inline-flex; align-items: center; }
-.attendee-close:hover { border-color: #f3c1c7; color: #b42318; }
-.reports-search { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid #d2dfeb; border-radius: 8px; background: #fcfdff; color: #9aabba; transition: border-color .15s ease, box-shadow .15s ease, color .15s ease; }
-.reports-search:hover { border-color: #a6dccb; }
-.reports-search:focus-within { border-color: #7cc9b2; box-shadow: 0 0 0 3px rgba(11, 127, 98, .12); background: #fff; color: #0b7f62; }
-.reports-search svg { flex: 0 0 auto; }
-.reports-search input { width: 220px; min-width: 0; border: 0; outline: 0; background: transparent; font: .74rem 'Space Grotesk', sans-serif; color: #16345f; }
-.reports-search input::placeholder { color: #9aabba; }
-.reports-status-select { height: 38px; padding: 0 30px 0 12px; border: 1px solid #d2dfeb; border-radius: 8px; background: #fff; color: #16345f; font-size: .72rem; font-weight: 600; }
-.reports-table-wrap { overflow-x: auto; padding: 0 18px; }
-.reports-table-wrap table { width: 100%; border-collapse: collapse; min-width: 720px; }
-.reports-table-wrap th { padding: 11px 12px; border-bottom: 1px solid #edf2f6; background: #f6faff; color: #365783; font-size: .62rem; letter-spacing: .06em; text-transform: uppercase; text-align: left; }
-.reports-table-wrap td { padding: 13px 12px; border-bottom: 1px solid #f2f6fa; color: #456887; font-size: .74rem; vertical-align: top; }
-.reports-table-wrap tr:last-child td { border-bottom: 0; }
-.reports-table-wrap td strong { display: block; color: #16345f; font-size: .78rem; }
-.reports-table-wrap td small { display: block; margin-top: 2px; color: #9aabba; font-size: .65rem; }
-.reports-row { cursor: pointer; }
-.reports-row:hover td { background: #fafdff; }
-.reports-row.is-selected td { background: #f2f8ff; }
-.reports-row-action button { margin: 0; padding: 6px 11px; border: 1px solid #dce8f4; border-radius: 7px; background: #fff; color: #0b7f62; font-size: .66rem; font-weight: 700; white-space: nowrap; }
-.reports-row-action button:hover { border-color: #7cc9b2; background: #f7fbff; }
-.reports-rate { display: flex; align-items: center; gap: 10px; }
-.reports-rate-track { flex: 0 0 84px; height: 6px; border-radius: 999px; background: #eef3f9; overflow: hidden; }
-.reports-rate-track span { display: block; height: 100%; border-radius: 999px; background: #0b7f62; transition: width .25s ease; }
-.reports-rate-track span.good { background: #0d9b68; }
-.reports-rate-track span.mid { background: #d77911; }
-.reports-rate-track span.low { background: #db5360; }
-.reports-rate b { color: #16345f; font-size: .72rem; }
-/* Attendance summary, daily breakdown and filters. Male and female each have one colour throughout. */
-.attendee-report-panel { --male: #2563a8; --male-bg: #e8f0fa; --female: #b8336a; --female-bg: #fbeaf1; }
-.att-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 4px 22px 16px; }
-.att-stat { display: grid; align-content: start; gap: 2px; min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid #e3eaf0; border-radius: 12px; background: #fbfcfd; }
-.att-stat dt { display: flex; align-items: center; gap: 6px; color: #5f7286; font-size: .8rem; font-weight: 700; }
-.att-stat dt i { width: 9px; height: 9px; border-radius: 50%; }
-.att-stat dd { margin: 0; color: #0f1c2e; font-size: 1.55rem; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.att-stat p { margin: 0; color: #6f8295; font-size: .78rem; line-height: 1.35; }
-.att-stat--in { border-color: #cdebdf; background: #f3fbf8; }
-.att-stat--in dd { color: #087a5e; }
-.att-stat--male dt i { background: var(--male); }
-.att-stat--male dd { color: var(--male); }
-.att-stat--female dt i { background: var(--female); }
-.att-stat--female dd { color: var(--female); }
-.att-meter { display: block; height: 6px; margin-top: 6px; overflow: hidden; border-radius: 999px; background: #e3eaf0; }
+.rp-btn--pdf:not(:disabled):hover { border-color: #c4314b; background: #fdf1f3; color: #0f1c2e; }
+.rp-rate { justify-content: flex-end; font-weight: 600; }
+.rp-rate.is-good { color: var(--present-text); }
+.rp-rate.is-mid { color: var(--pending-text); }
+.rp-rate.is-low { color: var(--absent-text); }
+
+/* ---------- Attendee report panel ---------- */
+.reports-panel { min-width: 0; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -16px rgba(15, 23, 42, .16); }
+.attendee-report-panel { overflow: hidden; scroll-margin-top: 16px; }
+.attendee-report-panel:focus { outline: none; }
+.att-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px 20px; padding: 22px 24px 18px; border-bottom: 1px solid #eef2f6; background: linear-gradient(180deg, #fbfdfc 0%, #fff 100%); }
+.att-head__title { min-width: 0; flex: 1 1 320px; }
+.att-eyebrow { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 6px; color: #0b7f62; font-size: .74rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.att-head h2 { margin: 0; color: var(--ink); font-size: clamp(1.2rem, 2vw, 1.5rem); font-weight: 800; letter-spacing: -.02em; line-height: 1.25; overflow-wrap: anywhere; }
+.att-head__meta { margin: 6px 0 0; color: var(--muted); font-size: .9rem; }
+.att-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.att-close { display: grid; place-items: center; width: 36px; height: 36px; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--muted); cursor: pointer; }
+.att-close:hover { border-color: #f3c1c7; background: #fff6f5; color: var(--absent-text); }
+.att-close:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
+
+/* Summary cards */
+.att-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 20px 24px 6px; }
+.att-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.att-stat dt { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .84rem; font-weight: 700; }
+.att-stat__icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: #eef2f6; color: var(--text); }
+.att-stat dd { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 0; color: var(--ink); font-size: 1.75rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.att-stat dd small { color: var(--muted); font-size: .9rem; font-weight: 700; letter-spacing: 0; }
+.att-stat p { margin: 0; color: var(--faint); font-size: .8rem; line-height: 1.4; }
+.att-stat--in { border-color: #cdebdf; background: #f6fcf9; }
+.att-stat--in .att-stat__icon { background: var(--present-bg); color: var(--present-text); }
+.att-stat--in dd { color: var(--present-text); }
+.att-stat--male { border-color: #d6e4fb; background: #f8fbff; }
+.att-stat--male .att-stat__icon { background: var(--male-bg); color: var(--male-text); }
+.att-stat--male dd { color: var(--male-text); }
+.att-stat--female { border-color: #f7d4e5; background: #fffafc; }
+.att-stat--female .att-stat__icon { background: var(--female-bg); color: var(--female-text); }
+.att-stat--female dd { color: var(--female-text); }
+.att-meter { display: block; height: 6px; margin-top: 8px; overflow: hidden; border-radius: 999px; background: #e9eef3; }
 .att-meter span { display: block; height: 100%; border-radius: inherit; transition: width .3s ease; }
+.att-stat--in .att-meter span { background: var(--present); }
 .att-stat--male .att-meter span { background: var(--male); }
 .att-stat--female .att-meter span { background: var(--female); }
-.att-daily { margin: 0 22px 16px; }
-.att-daily h3 { margin: 0 0 8px; color: #0f1c2e; font-size: .95rem; }
-.att-daily__wrap { overflow-x: auto; border: 1px solid #e3eaf0; border-radius: 12px; }
-.att-daily__table { width: 100%; min-width: 0; border-collapse: collapse; font-size: .86rem; }
-.att-daily__table th, .att-daily__table td { padding: 9px 12px; border-bottom: 1px solid #eef2f6; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Section headings */
+.att-section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 10px; }
+.att-section-head h3 { margin: 0; color: var(--ink); font-size: 1rem; font-weight: 800; }
+.att-section-head p { margin: 0; color: var(--faint); font-size: .82rem; }
+
+/* Daily attendance */
+.att-daily { padding: 18px 24px 6px; }
+.att-daily__wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
+.att-daily__table { width: 100%; min-width: 0; border-collapse: collapse; font-size: .9rem; }
+.att-daily__table th, .att-daily__table td { padding: 10px 14px; border-bottom: 1px solid #eef2f6; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .att-daily__table tr:last-child th, .att-daily__table tr:last-child td { border-bottom: 0; }
-.att-daily__table thead th { padding: 6px 8px; background: #fafcfd; vertical-align: bottom; }
-.att-daily__table tbody th { position: sticky; left: 0; background: #fff; color: #33475c; font-weight: 700; text-align: left; }
-.att-daily__table thead th:first-child { position: sticky; left: 0; z-index: 1; color: #6f8295; font-size: .74rem; text-align: left; text-transform: uppercase; letter-spacing: .05em; }
-.att-daily__table tbody th i { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; }
-.att-daily__table td { color: #33475c; }
-.att-daily__table td small { margin-left: 6px; color: #6f8295; font-size: .74rem; }
+.att-daily__table thead th { padding: 8px; background: var(--soft); vertical-align: bottom; }
+.att-daily__table thead th:first-child { position: sticky; left: 0; z-index: 1; color: var(--faint); font-size: .74rem; font-weight: 800; letter-spacing: .06em; text-align: left; text-transform: uppercase; }
+.att-daily__table tbody th { position: sticky; left: 0; background: #fff; color: var(--text); font-size: .86rem; font-weight: 700; text-align: left; }
+.att-daily__table tbody th i { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; }
+.att-daily__table td { color: var(--text); font-size: .95rem; font-weight: 600; }
 .att-daily__table .is-male th i { background: var(--male); }
-.att-daily__table .is-male td { color: var(--male); font-weight: 700; }
+.att-daily__table .is-male td { color: var(--male-text); font-weight: 700; }
 .att-daily__table .is-female th i { background: var(--female); }
-.att-daily__table .is-female td { color: var(--female); font-weight: 700; }
-.att-daily__table .is-total th, .att-daily__table .is-total td { background: #f3fbf8; color: #087a5e; font-weight: 800; }
-.att-daily__table .is-absent { color: #b42318; font-weight: 700; }
-.att-daily__table .is-pending { color: #8a5a06; font-weight: 700; }
-.att-day-btn { display: grid; justify-items: end; gap: 1px; width: 100%; margin: 0; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: #6f8295; font-size: .74rem; font-weight: 600; cursor: pointer; }
-.att-day-btn strong { display: flex; align-items: center; gap: 6px; color: #0f1c2e; font-size: .86rem; }
-.att-day-btn strong small { padding: 1px 7px; border-radius: 999px; background: #e3f6ee; color: #08704f; font-size: .68rem; }
+.att-daily__table .is-female td { color: var(--female-text); font-weight: 700; }
+.att-daily__table .is-total th, .att-daily__table .is-total td { background: #f6fcf9; color: var(--present-text); }
+.att-total { display: inline-flex; align-items: center; gap: 8px; }
+.att-total b { font-size: 1rem; font-weight: 800; }
+.att-total small { min-width: 42px; color: var(--muted); font-size: .8rem; font-weight: 700; text-align: left; }
+.att-rate { display: inline-block; width: 64px; height: 6px; overflow: hidden; border-radius: 999px; background: #e1ebe6; vertical-align: middle; }
+.att-rate span { display: block; height: 100%; border-radius: inherit; background: var(--present); transition: width .3s ease; }
+.att-rate--sm { width: 44px; height: 5px; }
+.att-tag { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700; white-space: nowrap; }
+.att-tag.is-absent { background: var(--absent-bg); color: var(--absent-text); }
+.att-tag.is-pending { background: var(--pending-bg); color: var(--pending-text); }
+.att-day-btn { display: grid; justify-items: center; gap: 2px; width: 100%; min-width: 110px; margin: 0; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--muted); font-size: .76rem; font-weight: 600; cursor: pointer; }
+.att-day-btn strong { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: .9rem; }
 .att-day-btn:hover { border-color: #a6dccb; background: #f3fbf8; }
-.att-day-btn.active { border-color: #0b7f62; background: #ecf8f4; }
-.att-day-btn:focus-visible, .att-gender button:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
-.att-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 0 22px 14px; }
-.att-filter { display: flex; align-items: center; gap: 8px; color: #5f7286; font-size: .82rem; font-weight: 700; }
-.att-filter select { height: 38px; margin: 0; padding: 0 30px 0 12px; border: 1px solid #d2dfeb; border-radius: 8px; background: #fff; color: #16345f; font-size: .86rem; font-weight: 600; }
-.att-filter.is-active select { border-color: #0b7f62; box-shadow: 0 0 0 2px rgba(11, 127, 98, .12); }
-.att-gender { display: inline-flex; padding: 3px; border: 1px solid #dce8f4; border-radius: 999px; background: #fff; }
-.att-gender button { margin: 0; min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: #526e97; font-size: .82rem; font-weight: 700; cursor: pointer; }
+.att-day-btn.active { border-color: #0b7f62; background: #ecf8f4; box-shadow: inset 0 0 0 1px #0b7f62; }
+.att-today { padding: 1px 7px; border-radius: 999px; background: var(--present-bg); color: var(--present-text); font-size: .68rem; font-weight: 800; }
+.att-day-btn:focus-visible, .att-gender button:focus-visible, .att-daycard:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
+.att-daycards { display: none; }
+
+/* Search and filters */
+.att-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 18px 24px 14px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+.att-search { display: flex; flex: 1 1 260px; align-items: center; gap: 8px; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid #d2dfeb; border-radius: 10px; background: #fff; color: var(--faint); }
+.att-search:focus-within, .att-search.is-active { border-color: #0b7f62; box-shadow: 0 0 0 3px rgba(11, 127, 98, .12); color: #0b7f62; }
+.att-search input { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: transparent; box-shadow: none; color: var(--ink); font: inherit; font-size: .9rem; }
+.att-search input::placeholder { color: var(--faint); }
+.att-filter { display: flex; align-items: center; min-width: 0; }
+.att-filter select { max-width: 260px; height: 40px; margin: 0; padding: 0 30px 0 12px; border: 1px solid #d2dfeb; border-radius: 10px; background-color: #fff; color: var(--ink); font-size: .88rem; font-weight: 600; text-overflow: ellipsis; }
+.att-filter.is-active select { border-color: #0b7f62; background-color: #f1faf6; box-shadow: 0 0 0 2px rgba(11, 127, 98, .12); }
+.att-gender { display: inline-flex; padding: 3px; border: 1px solid #d2dfeb; border-radius: 999px; background: #fff; }
+.att-gender button { margin: 0; min-height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--muted); font-size: .84rem; font-weight: 700; cursor: pointer; }
+.att-gender button:not(.active):hover { color: var(--ink); }
 .att-gender button.active { background: #ecf8f4; color: #0b7f62; }
-.att-gender button.is-male.active { background: var(--male-bg); color: var(--male); }
-.att-gender button.is-female.active { background: var(--female-bg); color: var(--female); }
-.att-count { margin-left: auto; color: #6f8295; font-size: .82rem; }
-.gender-tag { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #eef2f6; color: #5f7286; font-size: .76rem; font-weight: 700; white-space: nowrap; }
-.gender-tag.is-male { background: var(--male-bg); color: var(--male); }
-.gender-tag.is-female { background: var(--female-bg); color: var(--female); }
-.att-table th small { display: block; margin-top: 2px; color: #8295aa; font-size: .7rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
-.att-table .rp-num { text-align: right; }
-/* Codes are built from the event name and can be long: they wrap only at their hyphens, within a
-   width that keeps "REPORT-TEST-FORUM-040" to two lines instead of four. */
-.att-table td.att-code { min-width: 130px; max-width: 170px; font-size: .8rem; white-space: normal; overflow-wrap: normal; word-break: normal; }
-.attendee-report-panel .reports-table-wrap { padding-inline: 12px; }
+.att-gender button.is-male.active { background: var(--male-bg); color: var(--male-text); }
+.att-gender button.is-female.active { background: var(--female-bg); color: var(--female-text); }
+.att-count { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--muted); font-size: .86rem; white-space: nowrap; }
+.att-count b { color: var(--ink); }
+.att-count .rp-btn--text { min-height: 32px; padding: 0 6px; font-size: .84rem; }
+
+/* Participant table */
+.reports-table-wrap { overflow-x: auto; padding: 0 12px; }
+.att-table { width: 100%; min-width: 720px; border-collapse: collapse; }
+.att-table th { padding: 10px 9px; border-bottom: 1px solid #edf2f6; background: #fafcfd; color: var(--faint); font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.att-table th small { display: block; margin-top: 2px; color: #9aabba; font-size: .7rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.att-table td { padding: 11px 9px; border-bottom: 1px solid #f0f4f7; color: var(--text); font-size: .88rem; vertical-align: middle; }
+.att-table tbody tr:last-child td { border-bottom: 0; }
+.att-table td strong { display: block; color: var(--ink); font-size: .92rem; }
+.att-table td small { display: block; margin-top: 2px; color: var(--faint); font-size: .8rem; }
+.att-contact { min-width: 150px; overflow-wrap: anywhere; }
+/* Codes are built from the event name and can be long: they wrap only at their hyphens. */
+.att-table td.att-code { min-width: 130px; max-width: 170px; color: var(--muted); font-size: .8rem; letter-spacing: .01em; white-space: normal; overflow-wrap: normal; word-break: normal; }
 .att-table .attendee-name-cell strong { min-width: 110px; }
-/* Tighter cells so every day column fits beside the attendee on a laptop screen. */
-.att-table th, .att-table td { padding-inline: 9px; }
-/* The global pill capitalises every word; "Not yet checked in" reads better in sentence case. */
-.att-table .checkin-pill { padding: 4px 9px; gap: 6px; text-transform: none; }
+.att-days { display: block; color: var(--muted); font-size: .84rem; font-variant-numeric: tabular-nums; }
+.att-days b { color: var(--ink); font-size: .95rem; }
+.att-days-cell .att-rate { margin-top: 4px; }
+/* Status tags: green present, red absent, amber not yet. The global pill capitalises every word. */
+.checkin-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: .76rem; font-weight: 700; text-transform: none; white-space: nowrap; }
+.checkin-pill.checked { background: var(--present-bg); color: var(--present-text); }
+.checkin-pill.absent { background: var(--absent-bg); color: var(--absent-text); }
+.checkin-pill.pending { background: var(--pending-bg); color: var(--pending-text); }
+.gender-tag { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #eef2f6; color: var(--muted); font-size: .78rem; font-weight: 700; white-space: nowrap; }
+.gender-tag.is-male { background: var(--male-bg); color: var(--male-text); }
+.gender-tag.is-female { background: var(--female-bg); color: var(--female-text); }
 /* The attendee's name stays in view while the day columns scroll sideways. */
 .att-table th:first-child, .att-table td:first-child { position: sticky; left: 0; z-index: 1; background: #fff; }
 .att-table thead th:first-child { background: #fafcfd; }
-.attendee-row:hover td:first-child { background: #fafdff; }
-.attendee-row.is-expanded td:first-child { background: #f4f9ff; }
-@media (max-width: 1100px) { .att-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 640px) {
-  .att-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-inline: 14px; }
-  .att-daily, .att-filters { margin-inline: 14px; }
-  .att-filter { flex: 1 1 100%; }
-  .att-filter select { flex: 1; min-width: 0; }
-  .att-count { margin-left: 0; }
-  .reports-table-wrap { padding: 0 10px; }
-}
-/* Ten attendees per page on screen (Excel and Print include everyone). */
-.attendee-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; margin: 4px 18px 14px; }
-.attendee-pagination button, .attendee-pagination span { display: grid; place-items: center; min-width: 34px; height: 34px; padding: 0 10px; border: 1px solid #e2e9ef; border-radius: 7px; background: #fff; color: #60758a; font-variant-numeric: tabular-nums; }
+.attendee-row { cursor: pointer; transition: background-color .12s ease; }
+.attendee-row:hover td, .attendee-row:hover td:first-child { background: #f8fbfd; }
+.attendee-row.is-expanded td, .attendee-row.is-expanded td:first-child { background: #f3f8fc; border-bottom-color: transparent; }
+.attendee-name-cell { display: flex; align-items: center; gap: 10px; }
+.attendee-name-cell .table-avatar { width: 32px; height: 32px; font-size: .64rem; }
+.attendee-row:hover .table-avatar { transform: scale(1.06); }
+.attendee-expand-cell { width: 40px; text-align: right; }
+.attendee-expand-btn { display: grid; place-items: center; width: 32px; height: 32px; margin: 0 0 0 auto; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--muted); cursor: pointer; }
+.attendee-expand-btn:hover { border-color: #a6dccb; color: #087a5e; }
+.attendee-inline-error { margin: 0 24px 14px; }
+
+/* Expanded attendee details */
+.attendee-profile-row td { padding: 0 12px 14px; background: #f3f8fc; border-bottom: 1px solid #f0f4f7; }
+.attendee-profile { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 18px; padding: 18px; border: 1px solid #dbe7f3; border-radius: 12px; background: #fff; }
+.profile-id-card { display: flex; align-items: flex-start; gap: 12px; padding-right: 18px; border-right: 1px solid #edf2f6; }
+.profile-avatar-lg { display: grid; place-items: center; flex: 0 0 auto; width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(135deg, hsl(var(--avatar-hue, 217), 78%, 62%), hsl(calc(var(--avatar-hue, 217) + 40), 72%, 48%)); color: #fff; font-size: .95rem; font-weight: 700; letter-spacing: .02em; box-shadow: 0 8px 18px -8px hsl(var(--avatar-hue, 217) 78% 48% / .6); }
+.profile-id-card div { display: grid; gap: 5px; justify-items: start; }
+.profile-id-card strong { color: var(--ink); font-size: .95rem; }
+.profile-id-card small { color: var(--faint); font-size: .78rem; }
+.profile-details { display: grid; gap: 14px; }
+.profile-details h4 { margin: 0 0 6px; color: #0b7f62; font-size: .7rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.profile-details dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin: 0; }
+.profile-details dl > div { display: grid; gap: 2px; padding: 8px 11px; border: 1px solid #e9eff6; border-radius: 9px; background: #fbfdff; }
+.profile-details dt { color: var(--faint); font-size: .74rem; text-transform: capitalize; }
+.profile-details dd { margin: 0; color: var(--ink); font-size: .86rem; font-weight: 600; overflow-wrap: anywhere; }
+.profile-empty { margin: 0; color: var(--faint); font-size: .84rem; }
+
+/* Ten attendees per page on screen (Excel, PDF and Print include everyone). */
+.attendee-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; margin: 12px 18px 18px; }
+.attendee-pagination button, .attendee-pagination span { display: grid; place-items: center; min-width: 36px; height: 36px; padding: 0 10px; border: 1px solid #e2e9ef; border-radius: 9px; background: #fff; color: #60758a; font-variant-numeric: tabular-nums; }
 .attendee-pagination button { cursor: pointer; }
 .attendee-pagination button:disabled { color: #b5c1ca; cursor: default; }
 .attendee-pagination button:not(:disabled):hover { border-color: #a6dccb; color: #087a5e; }
 .attendee-pagination span { border-color: #0b7f62; background: #0b7f62; color: #fff; font-weight: 700; }
-.attendee-pagination small { flex-basis: 100%; color: #6f8295; font-size: .8rem; text-align: center; }
-.reports-day-select select { height: 38px; margin: 0; padding: 0 30px 0 12px; border: 1px solid #d2dfeb; border-radius: 8px; background: #fff; color: #16345f; font-size: .86rem; font-weight: 600; }
-.attendee-inline-error { margin: 0 22px 14px; }
-.checkin-pill { display: inline-block; padding: 5px 10px; border-radius: 999px; font-size: .62rem; font-weight: 700; }
-.checkin-pill.checked { background: #d9f7e9; color: #0b9b63; }
-.checkin-pill.pending { background: #fff0dc; color: #d77911; }
-.attendee-row { cursor: pointer; }
-.attendee-row:hover td { background: #fafdff; }
-.attendee-row:hover .table-avatar { transform: scale(1.08); }
-.attendee-row.is-expanded td { background: #f4f9ff; border-bottom-color: transparent; }
-.attendee-name-cell { gap: 12px; }
-.attendee-name-cell .table-avatar { width: 32px; height: 32px; font-size: .64rem; }
-.attendee-name-cell { display: flex; align-items: center; gap: 10px; }
-.attendee-avatar { display: grid; place-items: center; flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%; background: hsl(var(--avatar-hue), 62%, 92%); color: hsl(var(--avatar-hue), 55%, 32%); font-size: .64rem; font-weight: 700; }
-.attendee-expand-cell { width: 34px; text-align: right; }
-.attendee-expand { color: #9aabba; font-size: .8rem; }
-.attendee-profile-row td { padding: 0 18px 14px; background: #f4f9ff; border-bottom: 1px solid #f2f6fa; }
-.attendee-profile { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 18px; padding: 18px; border: 1px solid #dbe7f3; border-radius: 11px; background: #fff; }
-.profile-id-card { display: flex; align-items: flex-start; gap: 12px; padding-right: 18px; border-right: 1px solid #edf2f6; }
-.profile-avatar-lg { display: grid; place-items: center; flex: 0 0 auto; width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(135deg, hsl(var(--avatar-hue, 217), 78%, 62%), hsl(calc(var(--avatar-hue, 217) + 40), 72%, 48%)); color: #fff; font-size: .95rem; font-weight: 700; letter-spacing: .02em; box-shadow: 0 8px 18px -8px hsl(var(--avatar-hue, 217) 78% 48% / .6); }
-.profile-id-card div { display: grid; gap: 4px; justify-items: start; }
-.profile-id-card strong { color: #16345f; font-size: .85rem; }
-.profile-id-card small { color: #8295aa; font-size: .66rem; }
-.profile-details { display: grid; gap: 14px; }
-.profile-details h4 { margin: 0 0 6px; color: #0b7f62; font-size: .62rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
-.profile-details dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin: 0; }
-.profile-details dl > div { display: grid; gap: 2px; padding: 8px 11px; border: 1px solid #e9eff6; border-radius: 8px; background: #fbfdff; }
-.profile-details dt { color: #8295aa; font-size: .62rem; text-transform: capitalize; }
-.profile-details dd { margin: 0; color: #24486f; font-size: .74rem; font-weight: 600; overflow-wrap: anywhere; }
-.profile-empty { margin: 0; color: #8295aa; font-size: .72rem; }
-@media (max-width: 900px) { .reports-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .reports-heading { flex-direction: column; } .attendee-profile { grid-template-columns: 1fr; } .profile-id-card { border-right: 0; padding-right: 0; border-bottom: 1px solid #edf2f6; padding-bottom: 14px; } }
-.attendee-expand-btn { display: grid; place-items: center; width: 34px; height: 34px; margin: 0; padding: 0; border: 1px solid #e3eaf0; border-radius: 8px; background: #fff; color: #5f7286; cursor: pointer; }
-.attendee-expand-btn:hover { border-color: #a6dccb; color: #087a5e; }
-.attendee-report-panel:focus { outline: none; }
-.attendee-report-panel .reports-toolbar h2 { font-size: 1.15rem; color: #0f1c2e; }
-.attendee-report-panel .reports-toolbar p { font-size: .86rem; color: #5f7286; }
-.attendee-report-panel .reports-search input { font-size: .9rem; }
-.attendee-report-panel .reports-table-wrap th { font-size: .72rem; color: #6f8295; background: #fafcfd; }
-.attendee-report-panel .reports-table-wrap td { font-size: .88rem; color: #33475c; vertical-align: middle; }
-.attendee-report-panel .reports-table-wrap td strong { font-size: .92rem; color: #0f1c2e; }
-.attendee-report-panel .reports-table-wrap td small { font-size: .8rem; color: #6f8295; }
-.checkin-pill { font-size: .76rem; }
-.checkin-pill.pending { color: #8a5a06; background: #fff4dc; }
-.checkin-pill.checked { color: #08704f; background: #e3f6ee; }
-.checkin-pill.absent { color: #b42318; background: #fdecea; }
-.attendee-close { min-width: 38px; justify-content: center; }
+.attendee-pagination small { flex-basis: 100%; color: var(--faint); font-size: .8rem; text-align: center; }
+
+/* ---------- Responsive ---------- */
+@media (max-width: 1180px) { .att-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 900px) {
+  .attendee-profile { grid-template-columns: 1fr; }
+  .profile-id-card { padding: 0 0 14px; border-right: 0; border-bottom: 1px solid #edf2f6; }
+}
+@media (max-width: 720px) {
+  .att-head, .att-summary, .att-daily { padding-inline: 14px; }
+  .att-head { padding-top: 18px; }
+  .att-actions { flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 40px; }
+  .att-actions .rp-btn { min-width: 0; padding: 0 8px; }
+  .att-close { width: 40px; height: 36px; }
+  .att-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  /* Five cards in two columns: the last one takes the full row instead of sitting alone. */
+  .att-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .att-stat { padding: 12px; }
+  .att-stat dd { font-size: 1.45rem; }
+  .att-filters { margin-inline: 14px; }
+  .att-search, .att-filter, .att-filter select { flex: 1 1 100%; max-width: none; width: 100%; }
+  .att-gender { flex: 1 1 100%; }
+  .att-gender button { flex: 1; }
+  .att-count { margin-left: 0; }
+
+  /* Daily attendance as one card per day. */
+  .att-daily__wrap { display: none; }
+  .att-daycards { display: grid; gap: 10px; }
+  .att-daycard { display: grid; gap: 8px; width: 100%; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .att-daycard.active { border-color: #0b7f62; background: #f3fbf8; box-shadow: inset 0 0 0 1px #0b7f62; }
+  .att-daycard__head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .82rem; }
+  .att-daycard__head strong { color: var(--ink); font-size: .95rem; }
+  .att-daycard__head > span { margin-left: auto; }
+  .att-daycard__total { color: var(--muted); font-size: .86rem; }
+  .att-daycard__total b { color: var(--present-text); font-size: 1.15rem; }
+  .att-daycard .att-rate { width: 100%; }
+  .att-daycard__split { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: .84rem; font-weight: 700; }
+  .att-daycard__split i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; }
+  .att-daycard__split .is-male { color: var(--male-text); }
+  .att-daycard__split .is-male i { background: var(--male); }
+  .att-daycard__split .is-female { color: var(--female-text); }
+  .att-daycard__split .is-female i { background: var(--female); }
+  .att-daycard__split .att-tag { margin-left: auto; }
+
+  /* Participants as cards: name and gender on top, then contact, code and each day's status. */
+  .reports-table-wrap { overflow: visible; padding: 0 14px; }
+  .att-table { min-width: 0; }
+  .att-table, .att-table tbody { display: block; }
+  .att-table thead { display: none; }
+  .att-table tr.attendee-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; margin-bottom: 10px; padding: 12px 54px 12px 12px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+  .att-table tr.attendee-row.is-expanded { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .att-table tr.attendee-row td { display: block; padding: 0; border: 0; background: transparent; }
+  .att-table th:first-child, .att-table td:first-child { position: static; }
+  .attendee-row:hover td, .attendee-row:hover td:first-child, .attendee-row.is-expanded td, .attendee-row.is-expanded td:first-child { background: transparent; }
+  .att-table .att-gender-cell { align-self: center; }
+  .att-table td[data-label]:not(.att-gender-cell) { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+  .att-table td[data-label]:not(.att-gender-cell)::before { content: attr(data-label); flex: 0 0 112px; color: var(--faint); font-size: .76rem; font-weight: 700; }
+  .att-table td.att-contact small { flex-basis: 100%; margin: 0 0 0 122px; }
+  .att-table td.att-code { max-width: none; }
+  .att-table .attendee-expand-cell { position: absolute; top: 12px; right: 12px; width: auto; }
+  .att-table tr.attendee-profile-row { display: block; margin-bottom: 10px; }
+  .att-table tr.attendee-profile-row td { display: block; padding: 0 0 12px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 14px 14px; }
+  .attendee-profile { padding: 14px; border: 0; }
+}
 </style>
