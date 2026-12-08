@@ -85,6 +85,21 @@ body :is(.ck-btn, .lv-btn, .ot-btn, .mt-btn, .ci-btn)[class*="--lg"] { min-heigh
 a { transition: color var(--ds-ease); }
 :focus-visible { outline-color: rgba(11, 127, 98, .45); }
 
+/* ---------- Announcement (the attendee notice set in Settings, and its preview there) ---------- */
+.ds-notice { display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 12px 12px 14px; border: 1px solid #cde9de; border-radius: 14px; background: linear-gradient(100deg, #e6f6ef 0%, #f3fbf7 55%, #ffffff 100%); box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 8px 20px -14px rgba(11, 127, 98, .35); color: #0f3d31; }
+.ds-notice__icon { display: grid; width: 38px; height: 38px; flex: none; place-items: center; border-radius: 50%; background: var(--ds-brand); color: #fff; box-shadow: 0 6px 14px -6px rgba(11, 127, 98, .6); }
+.ds-notice__body { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.ds-notice__label { color: var(--ds-brand-hover); font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.ds-notice__text { color: #0f3d31; font-size: .98rem; font-weight: 600; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.ds-notice__close { display: grid; width: 34px; height: 34px; flex: none; place-items: center; margin: 0; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #4f7a6c; cursor: pointer; transition: background-color var(--ds-ease), color var(--ds-ease); }
+.ds-notice__close:hover { background: rgba(11, 127, 98, .1); color: var(--ds-brand-hover); }
+.ds-notice__close:focus-visible { outline: none; box-shadow: var(--ds-ring); }
+@media (max-width: 480px) {
+  .ds-notice { gap: 10px; padding: 10px 8px 10px 10px; }
+  .ds-notice__icon { width: 34px; height: 34px; }
+  .ds-notice__text { font-size: .92rem; }
+}
+
 /* ---------- Mobile admin bar: the search folds into an icon and opens over the bar when tapped ---------- */
 @media (max-width: 480px) {
   .admin-topbar { position: sticky; }
