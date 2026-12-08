@@ -112,10 +112,11 @@ const switchAccount = async () => {
   router.replace({ path: '/login', query: { redirect: back } })
 }
 const reset = () => { registration.value = null; lookupError.value = ''; unregisteredEvent.value = null; entranceToken.value = ''; store.reset(); cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
+// The steps as they really happen after a scan, in Khmer and English like the pass page.
 const steps = [
-  { icon: 'pin', title: 'Find the check-in QR', text: 'It’s on the poster or screen at the venue entrance.' },
-  { icon: 'scan', title: 'Scan it', text: 'Use your phone’s camera app, or the scanner on this page.' },
-  { icon: 'check-circle', title: 'You’re checked in', text: 'It happens straight away — there’s nothing else to tap.' },
+  { icon: 'scan', title: 'ស្កេនកូដ QR នៅច្រកចូល / Scan the QR at the entrance', km: 'ប្រើកាមេរ៉ាទូរស័ព្ទរបស់អ្នក ស្កេនកូដ QR នៅលើផ្ទាំងប៉ាណូ ឬអេក្រង់។', text: 'Point your phone’s camera at the QR code on the poster or screen.' },
+  { icon: 'user', title: 'ចូលគណនី (លើកដំបូងតែប៉ុណ្ណោះ) / Log in (first time only)', km: 'ប្រើគណនីដែលអ្នកបានចុះឈ្មោះ។ មិនទាន់ចុះឈ្មោះ? អ្នកអាចចុះឈ្មោះនៅទីនោះបាន។', text: 'Use the account you registered with. Not registered yet? You can register right there.' },
+  { icon: 'check-circle', title: 'រួចរាល់ — បានចុះវត្តមាន / Done — you’re checked in', km: 'ការចុះវត្តមានកើតឡើងភ្លាមៗ មិនចាំបាច់ចុចអ្វីទៀតទេ។', text: 'It happens straight away — nothing else to tap.' },
 ]
 </script>
 
@@ -218,9 +219,9 @@ const steps = [
         <!-- Help and a fallback list -->
         <aside class="ci-side">
           <section class="ci-card ci-how" aria-labelledby="ci-how-title">
-            <h2 id="ci-how-title" class="ci-card__title">How it works</h2>
+            <h2 id="ci-how-title" class="ci-card__title">របៀបចុះវត្តមាន / How it works</h2>
             <ol>
-              <li v-for="(step, index) in steps" :key="step.title"><span class="ci-how__icon"><AppIcon :name="step.icon" :size="18" /></span><span><strong>{{ index + 1 }}. {{ step.title }}</strong><small>{{ step.text }}</small></span></li>
+              <li v-for="(step, index) in steps" :key="step.title"><span class="ci-how__icon"><AppIcon :name="step.icon" :size="18" /></span><span><strong>{{ index + 1 }}. {{ step.title }}</strong><small lang="km">{{ step.km }}</small><small class="ci-how__en">{{ step.text }}</small></span></li>
             </ol>
           </section>
           <section v-if="myEvents.length" class="ci-card ci-events" aria-labelledby="ci-events-title">
@@ -316,7 +317,9 @@ const steps = [
 .ci-how li { display: flex; gap: 12px; }
 .ci-how li > span:last-child { display: grid; }
 .ci-how strong { color: var(--ci-ink); font-size: .92rem; }
-.ci-how small { color: var(--ci-muted); font-size: .84rem; }
+.ci-how small { color: var(--ci-text); font-size: .84rem; }
+.ci-how small[lang="km"] { line-height: 1.65; }
+.ci-how small.ci-how__en { color: var(--ci-muted); font-size: .8rem; }
 .ci-how__icon { display: grid; width: 36px; height: 36px; flex: none; place-items: center; border-radius: 10px; background: var(--ci-brand-soft); color: var(--ci-brand); }
 .ci-events { padding: 20px; }
 .ci-events ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
