@@ -7,6 +7,7 @@ import api from '../../services/api'
 import { getUsers } from '../../services/adminService'
 import { eventPhase as phaseOf } from '../../utils/eventStats'
 import { ageCode, genderCode } from '../../utils/registrationCodes'
+import { downloadTablePdf } from '../../utils/pdfDownload'
 
 const route = useRoute()
 const router = useRouter()
@@ -633,25 +634,53 @@ const exportFilteredExcel = async () => {
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[character]))
-const exportFilteredPdf = () => {
+// The PDF file and the print view show the same columns and rows.
+const pdfTable = () => {
+  const title = selectedEvent.value?.name || 'Attendee list'
+  const date = selectedEvent.value ? dateRangeLabel(selectedEvent.value) : ''
+  return {
+    title,
+    subtitle: `${date}${date ? ' · ' : ''}${filteredRows.value.length} ${filteredRows.value.length === 1 ? 'attendee' : 'attendees'}`,
+    headers: ['#', 'Full name', 'Registration code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Status', 'Checked-in time', ...dynamicColumns.value.map((field) => field.label)],
+    rows: filteredRows.value.map((row, index) => [index + 1, row.name, row.code || '—', row.email || '—', row.phone || '—', row.gender || '—', row.age || '—', row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '', row.checkedInAt ? 'Checked in' : 'Not checked in', row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '—', ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)))]),
+  }
+}
+
+/** Downloads a .pdf file straight away (the print view below needs the browser's "Save as PDF"). */
+const downloadingPdf = ref('')
+const exportFilteredPdf = async () => {
+  if (!filteredRows.value.length || downloadingPdf.value) return
+  exportError.value = ''
+  downloadingPdf.value = 'Creating PDF…'
+  try {
+    const table = pdfTable()
+    const pages = await downloadTablePdf({
+      ...table,
+      fileName: `${table.title} - registrants${hasNarrowing.value ? ' (filtered)' : ''}`,
+      onProgress: (done, total) => { downloadingPdf.value = total > 1 ? `Page ${done} of ${total}…` : 'Creating PDF…' },
+    })
+    announce(`Downloaded a ${pages}-page PDF of ${table.rows.length} ${table.rows.length === 1 ? 'registrant' : 'registrants'}.`)
+  } catch {
+    exportError.value = 'This browser couldn’t create the PDF file. Use Print and choose “Save as PDF” instead.'
+  } finally {
+    downloadingPdf.value = ''
+  }
+}
+
+const printFilteredList = () => {
   if (!filteredRows.value.length) return
   exportError.value = ''
   const popup = window.open('', '_blank')
   if (!popup) {
-    exportError.value = 'Allow pop-ups to print or save the attendee list as a PDF.'
+    exportError.value = 'Allow pop-ups to print the attendee list.'
     return
   }
   popup.onload = () => { popup.focus(); popup.print() }
-  const headers = ['#', 'Full name', 'Registration code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Status', 'Checked-in time', ...dynamicColumns.value.map((field) => field.label)]
-  const rowsHtml = filteredRows.value.map((row, index) => {
-    const values = [index + 1, row.name, row.code || '—', row.email || '—', row.phone || '—', row.gender || '—', row.age || '—', row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '', row.checkedInAt ? 'Checked in' : 'Not checked in', row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '—', ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)))]
-    return `<tr>${values.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`
-  }).join('')
-  const title = selectedEvent.value?.name || 'Attendee list'
-  const date = selectedEvent.value ? dateRangeLabel(selectedEvent.value) : ''
+  const { title, subtitle, headers, rows } = pdfTable()
+  const rowsHtml = rows.map((values) => `<tr>${values.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`).join('')
   popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)} — Attendees</title><style>
     @page{size:landscape;margin:12mm}*{box-sizing:border-box}body{font:12px/1.4 Arial,sans-serif;color:#18324b;margin:0}h1{font-size:20px;margin:0 0 4px}p{margin:0 0 16px;color:#61758a}table{width:100%;border-collapse:collapse}th,td{padding:7px 8px;border:1px solid #d9e2e9;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#eaf3f1;color:#17365f;font-size:11px}tr:nth-child(even){background:#f7f9fb}thead{display:table-header-group}tr{break-inside:avoid}
-    </style></head><body><h1>${escapeHtml(title)} — Attendees</h1><p>${escapeHtml(date)} · ${filteredRows.value.length} ${filteredRows.value.length === 1 ? 'attendee' : 'attendees'}</p><table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`)
+    </style></head><body><h1>${escapeHtml(title)} — Attendees</h1><p>${escapeHtml(subtitle)}</p><table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`)
   popup.document.close()
 }
 
@@ -734,7 +763,8 @@ onBeforeUnmount(() => {
                 <button type="button" class="at-btn at-btn--secondary at-btn--sm" :disabled="exporting || attendeesLoading || !filteredRows.length" :aria-busy="exporting" @click="exportFilteredExcel">
                   <AppIcon name="download" :size="15" />{{ exporting ? 'Exporting…' : 'Excel' }}
                 </button>
-                <button type="button" class="at-btn at-btn--secondary at-btn--sm" aria-label="Export filtered registrants to PDF" :disabled="attendeesLoading || !filteredRows.length" @click="exportFilteredPdf"><AppIcon name="file-text" :size="15" />PDF</button>
+                <button type="button" class="at-btn at-btn--secondary at-btn--sm" aria-label="Download registrants as a PDF file" :disabled="attendeesLoading || !filteredRows.length || Boolean(downloadingPdf)" :aria-busy="Boolean(downloadingPdf)" @click="exportFilteredPdf"><AppIcon name="file-text" :size="15" />{{ downloadingPdf || 'PDF' }}</button>
+                <button type="button" class="at-btn at-btn--secondary at-btn--sm" aria-label="Print registrants" :disabled="attendeesLoading || !filteredRows.length" @click="printFilteredList"><AppIcon name="printer" :size="15" />Print</button>
               </div>
             </header>
 
