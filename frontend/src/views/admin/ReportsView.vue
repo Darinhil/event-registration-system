@@ -376,7 +376,26 @@ watch(reportDays, (days) => {
 const defaultShow = computed(() => checkedInFor(attendeeDay.value))
 // Registered counted the way check-ins are: once per person per day (13 people × 2 days = 26), so "All days"
 // compares like with like. The number of people is shown beside it.
-const registeredAllDays = computed(() => reportDays.value.reduce((total, day) => total + Number(day.registered || 0), 0) || Number(stats.value?.registered || 0))
+// All days added up, once per person per day: the "All days" column, card and the male / female cards.
+const allDays = computed(() => {
+  const days = reportDays.value
+  const sum = (key) => days.reduce((total, day) => total + Number(day[key] || 0), 0)
+  const registered = sum('registered') || Number(stats.value?.registered || 0)
+  const present = sum('present')
+  const dayCount = Math.max(days.length, 1)
+  return {
+    registered,
+    present,
+    male: sum('male_present'),
+    female: sum('female_present'),
+    absent: sum('absent'),
+    notYet: sum('not_yet'),
+    maleRegistered: Number(stats.value?.male_registered || 0) * dayCount,
+    femaleRegistered: Number(stats.value?.female_registered || 0) * dayCount,
+    rate: registered ? Math.round((present / registered) * 1000) / 10 : 0,
+  }
+})
+const registeredAllDays = computed(() => allDays.value.registered)
 const registeredPeopleNote = computed(() => {
   const people = Number(stats.value?.registered || 0)
   const days = reportDays.value.length
@@ -745,17 +764,18 @@ onMounted(loadReports)
             <p v-if="reportDays.length > 1 && reportDays.length <= 3">{{ reportDays.map((day) => `${dayColumnLabel(day)}: ${day.present}`).join(' · ') }} · {{ stats.attended }} {{ stats.attended === 1 ? 'person' : 'people' }}</p>
             <p v-else>{{ stats.attended }} {{ stats.attended === 1 ? 'person' : 'people' }}<template v-if="stats.days > 1"> over {{ stats.days }} days</template></p>
           </div>
-          <div class="att-stat att-stat--male">
-            <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>Male attended</dt>
-            <dd>{{ stats.male_attended.toLocaleString() }}<small>{{ percent(stats.male_attended, stats.male_registered) }}%</small></dd>
-            <p>of {{ stats.male_registered }}</p>
-            <span class="att-meter" role="presentation"><span :style="{ width: `${percent(stats.male_attended, stats.male_registered)}%` }" /></span>
+          <!-- Male and female check-ins over all days (each day added up), out of those registered × days. -->
+          <div class="att-stat att-stat--male" :title="`${stats.male_attended} different ${stats.male_attended === 1 ? 'man' : 'men'} came · ${stats.male_registered} male registered`">
+            <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>{{ multiDayReport ? 'Male (all days)' : 'Male attended' }}</dt>
+            <dd>{{ allDays.male.toLocaleString() }}<small>{{ percent(allDays.male, allDays.maleRegistered) }}%</small></dd>
+            <p>of {{ allDays.maleRegistered }}<template v-if="multiDayReport"> ({{ stats.male_registered }} × {{ reportDays.length }} days)</template></p>
+            <span class="att-meter" role="presentation"><span :style="{ width: `${percent(allDays.male, allDays.maleRegistered)}%` }" /></span>
           </div>
-          <div class="att-stat att-stat--female">
-            <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>Female attended</dt>
-            <dd>{{ stats.female_attended.toLocaleString() }}<small>{{ percent(stats.female_attended, stats.female_registered) }}%</small></dd>
-            <p>of {{ stats.female_registered }}</p>
-            <span class="att-meter" role="presentation"><span :style="{ width: `${percent(stats.female_attended, stats.female_registered)}%` }" /></span>
+          <div class="att-stat att-stat--female" :title="`${stats.female_attended} different ${stats.female_attended === 1 ? 'woman' : 'women'} came · ${stats.female_registered} female registered`">
+            <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>{{ multiDayReport ? 'Female (all days)' : 'Female attended' }}</dt>
+            <dd>{{ allDays.female.toLocaleString() }}<small>{{ percent(allDays.female, allDays.femaleRegistered) }}%</small></dd>
+            <p>of {{ allDays.femaleRegistered }}<template v-if="multiDayReport"> ({{ stats.female_registered }} × {{ reportDays.length }} days)</template></p>
+            <span class="att-meter" role="presentation"><span :style="{ width: `${percent(allDays.female, allDays.femaleRegistered)}%` }" /></span>
           </div>
         </dl>
 
@@ -773,24 +793,42 @@ onMounted(loadReports)
                       <span>{{ formatDay(day.date) }}</span>
                     </button>
                   </th>
+                  <th v-if="multiDayReport" scope="col" class="att-all-col"><strong>All days</strong><span>total</span></th>
                 </tr>
               </thead>
               <tbody>
-                <tr><th scope="row">Registered</th><td v-for="day in reportDays" :key="day.date">{{ day.registered }}</td></tr>
-                <tr class="is-male"><th scope="row"><i aria-hidden="true" />Male present</th><td v-for="day in reportDays" :key="day.date">{{ day.male_present ?? '—' }}</td></tr>
-                <tr class="is-female"><th scope="row"><i aria-hidden="true" />Female present</th><td v-for="day in reportDays" :key="day.date">{{ day.female_present ?? '—' }}</td></tr>
+                <tr><th scope="row">Registered</th><td v-for="day in reportDays" :key="day.date">{{ day.registered }}</td><td v-if="multiDayReport" class="att-all-col">{{ allDays.registered }}</td></tr>
+                <tr class="is-male"><th scope="row"><i aria-hidden="true" />Male present</th><td v-for="day in reportDays" :key="day.date">{{ day.male_present ?? '—' }}</td><td v-if="multiDayReport" class="att-all-col">{{ allDays.male }}</td></tr>
+                <tr class="is-female"><th scope="row"><i aria-hidden="true" />Female present</th><td v-for="day in reportDays" :key="day.date">{{ day.female_present ?? '—' }}</td><td v-if="multiDayReport" class="att-all-col">{{ allDays.female }}</td></tr>
                 <tr class="is-total">
                   <th scope="row">Total present</th>
                   <td v-for="day in reportDays" :key="day.date">
                     <span class="att-total"><b>{{ day.present }}</b><span class="att-rate" role="presentation"><span :style="{ width: `${Math.min(100, day.rate)}%` }" /></span><small>{{ day.rate }}%</small></span>
                   </td>
+                  <td v-if="multiDayReport" class="att-all-col">
+                    <span class="att-total"><b>{{ allDays.present }}</b><span class="att-rate" role="presentation"><span :style="{ width: `${Math.min(100, allDays.rate)}%` }" /></span><small>{{ allDays.rate }}%</small></span>
+                  </td>
                 </tr>
-                <tr><th scope="row">Absent</th><td v-for="day in reportDays" :key="day.date"><span v-if="day.is_past" class="att-tag is-absent">{{ day.absent }} absent</span><span v-else class="att-tag is-pending">{{ day.not_yet }} not yet</span></td></tr>
+                <tr>
+                  <th scope="row">Absent</th>
+                  <td v-for="day in reportDays" :key="day.date"><span v-if="day.is_past" class="att-tag is-absent">{{ day.absent }} absent</span><span v-else class="att-tag is-pending">{{ day.not_yet }} not yet</span></td>
+                  <td v-if="multiDayReport" class="att-all-col"><span v-if="allDays.absent" class="att-tag is-absent">{{ allDays.absent }} absent</span> <span v-if="allDays.notYet" class="att-tag is-pending">{{ allDays.notYet }} not yet</span></td>
+                </tr>
               </tbody>
             </table>
           </div>
           <!-- Phones: one card per day instead of a table that scrolls sideways. -->
           <div class="att-daycards" role="group" aria-label="Daily attendance by day">
+            <button v-if="multiDayReport" type="button" class="att-daycard att-daycard--all" :class="{ active: attendeeDay === 'all' && !showingRegistered }" :aria-pressed="attendeeDay === 'all' && !showingRegistered" @click="showCheckedIn('all')">
+              <span class="att-daycard__head"><strong>All days</strong><span>total</span></span>
+              <span class="att-daycard__total"><b>{{ allDays.present }}</b> of {{ allDays.registered }} present · {{ allDays.rate }}%</span>
+              <span class="att-rate" role="presentation"><span :style="{ width: `${Math.min(100, allDays.rate)}%` }" /></span>
+              <span class="att-daycard__split">
+                <span class="is-male"><i aria-hidden="true" />{{ allDays.male }} male</span>
+                <span class="is-female"><i aria-hidden="true" />{{ allDays.female }} female</span>
+                <span v-if="allDays.absent" class="att-tag is-absent">{{ allDays.absent }} absent</span>
+              </span>
+            </button>
             <button v-for="day in reportDays" :key="day.date" type="button" class="att-daycard" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" @click="attendeeDay = attendeeDay === day.date ? 'all' : day.date">
               <span class="att-daycard__head"><strong>{{ dayColumnLabel(day) }}</strong><small v-if="day.is_today" class="att-today">Today</small><span>{{ formatDay(day.date) }}</span></span>
               <span class="att-daycard__total"><b>{{ day.present }}</b> of {{ day.registered }} present · {{ day.rate }}%</span>
@@ -1045,6 +1083,12 @@ onMounted(loadReports)
 .att-daily__table .is-female th i { background: var(--female); }
 .att-daily__table .is-female td { color: var(--female-text); font-weight: 700; }
 .att-daily__table .is-total th, .att-daily__table .is-total td { background: #f6fcf9; color: var(--present-text); }
+.att-daily__table .att-all-col { border-left: 2px solid var(--line); background: #fafbfc; font-weight: 800; }
+.att-daily__table thead .att-all-col { display: table-cell; padding: 5px 12px; background: #eef2f6; line-height: 1.2; }
+.att-daily__table thead .att-all-col strong { display: block; color: var(--ink); font-size: .86rem; }
+.att-daily__table thead .att-all-col span { color: var(--faint); font-size: .72rem; font-weight: 600; }
+.att-daily__table .is-total .att-all-col { background: #ecf8f2; }
+.att-daily__table .att-all-col .att-tag + .att-tag { margin-left: 4px; }
 .att-total { display: inline-flex; align-items: center; gap: 8px; }
 .att-total b { font-size: 1rem; font-weight: 800; }
 .att-total small { min-width: 42px; color: var(--muted); font-size: .8rem; font-weight: 700; text-align: left; }
@@ -1188,6 +1232,7 @@ onMounted(loadReports)
   .att-daycards { display: grid; gap: 10px; }
   .att-daycard { display: grid; gap: 8px; width: 100%; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
   .att-daycard.active { border-color: #0b7f62; background: #f3fbf8; box-shadow: inset 0 0 0 1px #0b7f62; }
+  .att-daycard--all { background: #fafbfc; }
   .att-daycard__head { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .82rem; }
   .att-daycard__head strong { color: var(--ink); font-size: .95rem; }
   .att-daycard__head > span { margin-left: auto; }
