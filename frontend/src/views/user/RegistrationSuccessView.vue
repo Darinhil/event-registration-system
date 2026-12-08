@@ -113,10 +113,11 @@ const copyCode = async () => {
   try { await navigator.clipboard.writeText(String(code.value)); flash('បានចម្លងលេខកូដ / Registration ID copied') } catch { flash('ចម្លងមិនបាន សូមចម្លងលេខកូដដោយខ្លួនឯង / Couldn’t copy — select the ID and copy it manually') }
 }
 
+// The same steps as the check-in page: scanning checks people in straight away, nothing to tap.
 const steps = [
-  { icon: 'pin', title: 'មកដល់ទីកន្លែងកម្មវិធី / Arrive at the venue', km: 'យកទូរស័ព្ទមកជាមួយ ហើយចូលគណនីនេះ។', text: 'Bring your phone, signed in to this account.' },
-  { icon: 'scan', title: 'ស្កេនកូដ QR នៅច្រកចូល / Scan the entrance QR', km: 'ប្រើកាមេរ៉ាទូរស័ព្ទស្កេនផ្ទាំងចុះវត្តមាន។', text: 'Point your camera at the check-in poster.' },
-  { icon: 'check-circle', title: 'ចុច «ចុះវត្តមាន» / Tap “Check me in”', km: 'ពិនិត្យព័ត៌មានរបស់អ្នក រួចរាល់ក្នុងពេលប៉ុន្មានវិនាទី។', text: 'Confirm your details — done in seconds.' },
+  { icon: 'pin', title: 'មកដល់ទីកន្លែងកម្មវិធី / Arrive at the venue', km: 'យកទូរស័ព្ទដែលអ្នកបានចុះឈ្មោះមកជាមួយ។', text: 'Bring the phone you registered on.' },
+  { icon: 'scan', title: 'ស្កេនកូដ QR នៅច្រកចូល / Scan the QR at the entrance', km: 'ប្រើកាមេរ៉ាទូរស័ព្ទរបស់អ្នក ស្កេនកូដ QR នៅលើផ្ទាំងប៉ាណូ ឬអេក្រង់។', text: 'Point your phone’s camera at the QR code on the poster or screen.' },
+  { icon: 'check-circle', title: 'រួចរាល់ — បានចុះវត្តមាន / Done — you’re checked in', km: 'ការចុះវត្តមានកើតឡើងភ្លាមៗ មិនចាំបាច់ចុចអ្វីទៀតទេ។', text: 'It happens straight away — nothing else to tap.' },
 ]
 
 watch(() => route.query.id, loadRegistration, { immediate: true })
