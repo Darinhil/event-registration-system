@@ -37,7 +37,7 @@ const wrapText = (ctx, text, maxWidth) => {
   return kept
 }
 
-/** The downloadable pass: "Event Name:" on top, QR code in the middle, "Code For Check-in:" at the bottom. */
+/** The downloadable pass: the event name on top, QR code in the middle, the check-in code at the bottom (labels in Khmer and English). */
 export const buildPassImage = (qrCanvas, eventName, code) => {
   const pass = document.createElement('canvas')
   const ctx = pass.getContext('2d')
@@ -64,7 +64,7 @@ export const buildPassImage = (qrCanvas, eventName, code) => {
   if (nameLines.length) {
     ctx.font = labelFont
     ctx.fillStyle = '#5f7286'
-    ctx.fillText('Event Name:', center, PADDING + LABEL_LINE / 2)
+    ctx.fillText('ឈ្មោះព្រឹត្តិការណ៍ / Event Name', center, PADDING + LABEL_LINE / 2)
     ctx.font = nameFont
     ctx.fillStyle = '#0f1c2e'
     nameLines.forEach((line, index) => ctx.fillText(line, center, PADDING + LABEL_LINE + NAME_LINE * index + NAME_LINE / 2))
@@ -80,7 +80,7 @@ export const buildPassImage = (qrCanvas, eventName, code) => {
   const codeTop = qrTop + qrSize + GAP
   ctx.font = labelFont
   ctx.fillStyle = '#5f7286'
-  ctx.fillText('Code For Check-in:', center, codeTop + LABEL_LINE / 2)
+  ctx.fillText('លេខកូដចុះវត្តមាន / Check-in Code', center, codeTop + LABEL_LINE / 2)
   ctx.font = codeFont
   ctx.fillStyle = '#17365f'
   ctx.fillText(String(code), center, codeTop + LABEL_LINE + CODE_LINE / 2)

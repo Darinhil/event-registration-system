@@ -11,9 +11,10 @@ import { buildPassImage } from '../../utils/passImage'
 import { formatDay, todayKey } from '../../utils/eventDays'
 
 // One registration and QR code for the whole event; it is checked in once on each day.
+// Text is Khmer first, then English, like the rest of the participant pages.
 const dayStatus = (day) => day.checked_in_at
-  ? { tone: 'in', text: `Checked in ${new Date(day.checked_in_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
-  : day.date < todayKey() ? { tone: 'off', text: 'Absent' } : { tone: 'wait', text: 'Not yet' }
+  ? { tone: 'in', text: `បានចុះវត្តមាន / Checked in ${new Date(day.checked_in_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
+  : day.date < todayKey() ? { tone: 'off', text: 'អវត្តមាន / Absent' } : { tone: 'wait', text: 'មិនទាន់ / Not yet' }
 
 const route = useRoute()
 const store = useRegistrationStore()
@@ -52,10 +53,10 @@ const daysAttended = computed(() => (registration.value?.attendance_days || []).
 const isPast = computed(() => Boolean((endsAt.value || startsAt.value) && new Date(endsAt.value || startsAt.value) < new Date()))
 const status = computed(() => {
   const r = registration.value
-  if (r?.checked_in_at || (!multiDay.value && r?.status === 'checked_in')) return { key: 'in', label: multiDay.value && r?.check_in_day ? `Checked in · Day ${r.check_in_day.day_number}` : 'Checked in' }
-  if (r?.status === 'cancelled') return { key: 'off', label: 'Cancelled' }
-  if (isPast.value) return { key: 'past', label: 'Event ended' }
-  return { key: 'ok', label: 'Confirmed' }
+  if (r?.checked_in_at || (!multiDay.value && r?.status === 'checked_in')) return { key: 'in', label: multiDay.value && r?.check_in_day ? `បានចុះវត្តមាន ថ្ងៃទី ${r.check_in_day.day_number} / Checked in · Day ${r.check_in_day.day_number}` : 'បានចុះវត្តមាន / Checked in' }
+  if (r?.status === 'cancelled') return { key: 'off', label: 'បានលុបចោល / Cancelled' }
+  if (isPast.value) return { key: 'past', label: 'ព្រឹត្តិការណ៍បានបញ្ចប់ / Event ended' }
+  return { key: 'ok', label: 'បានបញ្ជាក់ / Confirmed' }
 })
 const showSteps = computed(() => status.value.key === 'ok')
 const qrUsed = computed(() => multiDay.value ? isPast.value || status.value.key === 'off' : status.value.key !== 'ok')
@@ -106,16 +107,16 @@ const downloadQr = () => {
   anchor.download = `${fileSafe(code.value)}-pass.png`
   anchor.href = buildPassImage(canvas, registration.value.event_name, code.value).toDataURL('image/png')
   anchor.click()
-  flash('Pass downloaded')
+  flash('បានទាញយកប័ណ្ណ / Pass downloaded')
 }
 const copyCode = async () => {
-  try { await navigator.clipboard.writeText(String(code.value)); flash('Registration ID copied') } catch { flash('Couldn’t copy — select the ID and copy it manually') }
+  try { await navigator.clipboard.writeText(String(code.value)); flash('បានចម្លងលេខកូដ / Registration ID copied') } catch { flash('ចម្លងមិនបាន សូមចម្លងលេខកូដដោយខ្លួនឯង / Couldn’t copy — select the ID and copy it manually') }
 }
 
 const steps = [
-  { icon: 'pin', title: 'Arrive at the venue', text: 'Bring your phone, signed in to this account.' },
-  { icon: 'scan', title: 'Scan the entrance QR', text: 'Point your camera at the check-in poster.' },
-  { icon: 'check-circle', title: 'Tap “Check me in”', text: 'Confirm your details — done in seconds.' },
+  { icon: 'pin', title: 'មកដល់ទីកន្លែងកម្មវិធី / Arrive at the venue', km: 'យកទូរស័ព្ទមកជាមួយ ហើយចូលគណនីនេះ។', text: 'Bring your phone, signed in to this account.' },
+  { icon: 'scan', title: 'ស្កេនកូដ QR នៅច្រកចូល / Scan the entrance QR', km: 'ប្រើកាមេរ៉ាទូរស័ព្ទស្កេនផ្ទាំងចុះវត្តមាន។', text: 'Point your camera at the check-in poster.' },
+  { icon: 'check-circle', title: 'ចុច «ចុះវត្តមាន» / Tap “Check me in”', km: 'ពិនិត្យព័ត៌មានរបស់អ្នក រួចរាល់ក្នុងពេលប៉ុន្មានវិនាទី។', text: 'Confirm your details — done in seconds.' },
 ]
 
 watch(() => route.query.id, loadRegistration, { immediate: true })
@@ -124,7 +125,7 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 <template>
   <UserLayout>
     <section class="rp">
-      <RouterLink class="rp-back" to="/me"><AppIcon name="arrow-left" :size="16" />My registrations</RouterLink>
+      <RouterLink class="rp-back" to="/me"><AppIcon name="arrow-left" :size="16" />ការចុះឈ្មោះរបស់ខ្ញុំ / My registrations</RouterLink>
 
       <!-- Loading -->
       <div v-if="loading" class="rp-loading" role="status" aria-label="Loading your pass">
@@ -134,11 +135,11 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
       <!-- Error -->
       <div v-else-if="!registration" class="rp-card rp-empty" role="alert">
         <span class="rp-empty__icon"><AppIcon name="alert-circle" :size="26" /></span>
-        <h1>Pass not available</h1>
+        <h1>មិនអាចបង្ហាញប័ណ្ណបាន / Pass not available</h1>
         <p>{{ error || 'Registration details could not be found.' }}</p>
         <div class="rp-row">
-          <button v-if="route.query.id && !notFound" type="button" class="rp-btn rp-btn--ghost" @click="loadRegistration"><AppIcon name="refresh" :size="16" />Try again</button>
-          <RouterLink class="rp-btn rp-btn--primary" to="/me">View my registrations</RouterLink>
+          <button v-if="route.query.id && !notFound" type="button" class="rp-btn rp-btn--ghost" @click="loadRegistration"><AppIcon name="refresh" :size="16" />ព្យាយាមម្ដងទៀត / Try again</button>
+          <RouterLink class="rp-btn rp-btn--primary" to="/me">ការចុះឈ្មោះរបស់ខ្ញុំ / My registrations</RouterLink>
         </div>
       </div>
 
@@ -147,8 +148,9 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
         <div v-if="justRegistered" class="rp-success" role="status">
           <span class="rp-success__icon"><AppIcon name="check" :size="18" /></span>
           <div>
-            <strong>You’re registered!</strong>
-            <p>Show this QR code when you arrive. It’s always under <RouterLink to="/me">My registrations</RouterLink>.</p>
+            <strong>អ្នកបានចុះឈ្មោះរួចរាល់! / You’re registered!</strong>
+            <p lang="km">សូមបង្ហាញកូដ QR នេះពេលអ្នកមកដល់។ អ្នកអាចរកវាបានជានិច្ចនៅក្នុង <RouterLink to="/me">ការចុះឈ្មោះរបស់ខ្ញុំ</RouterLink>។</p>
+            <p class="rp-en">Show this QR code when you arrive. It’s always under <RouterLink to="/me">My registrations</RouterLink>.</p>
             <p v-if="registration.success_message" class="rp-success__message">{{ registration.success_message }}</p>
           </div>
         </div>
@@ -171,8 +173,8 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
               <span>{{ code }}</span>
               <button type="button" class="rp-icon-btn" aria-label="Copy registration ID" title="Copy" @click="copyCode"><AppIcon name="copy" :size="15" /></button>
             </div>
-            <p class="rp-hint">{{ multiDay ? 'Show this at the entrance — the same code works every day.' : 'Show this at the entrance.' }}</p>
-            <button v-if="qrValue" type="button" class="rp-btn rp-btn--primary rp-download" @click="downloadQr"><AppIcon name="download" :size="17" />Download pass</button>
+            <p class="rp-hint"><span lang="km">{{ multiDay ? 'សូមបង្ហាញកូដនេះនៅច្រកចូល — កូដដដែលប្រើបានគ្រប់ថ្ងៃ។' : 'សូមបង្ហាញកូដនេះនៅច្រកចូល។' }}</span><span class="rp-en">{{ multiDay ? 'Show this at the entrance — the same code works every day.' : 'Show this at the entrance.' }}</span></p>
+            <button v-if="qrValue" type="button" class="rp-btn rp-btn--primary rp-download" @click="downloadQr"><AppIcon name="download" :size="17" />ទាញយកប័ណ្ណ / Download pass</button>
             <p class="rp-notice" role="status">{{ notice }}</p>
           </div>
 
@@ -180,43 +182,47 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 
           <div class="rp-pass__body">
             <dl class="rp-facts">
-              <div><dt>Participant</dt><dd>{{ registration.full_name || 'Attendee' }}</dd></div>
-              <div v-if="registration.phone || registration.telephone"><dt>Phone</dt><dd>{{ registration.phone || registration.telephone }}</dd></div>
-              <div v-if="registration.email" class="rp-facts__wide"><dt>Email</dt><dd>{{ registration.email }}</dd></div>
+              <div><dt>អ្នកចូលរួម / Participant</dt><dd>{{ registration.full_name || 'Attendee' }}</dd></div>
+              <div v-if="registration.phone || registration.telephone"><dt>ទូរស័ព្ទ / Phone</dt><dd>{{ registration.phone || registration.telephone }}</dd></div>
+              <div v-if="registration.email" class="rp-facts__wide"><dt>អ៊ីមែល / Email</dt><dd>{{ registration.email }}</dd></div>
             </dl>
 
             <section v-if="multiDay && registration.attendance_days?.length" class="rp-days" aria-label="Attendance each day">
-              <h2>Your days</h2>
+              <h2>ថ្ងៃរបស់អ្នក / Your days</h2>
               <ul>
                 <li v-for="day in registration.attendance_days" :key="day.date" :class="`is-${dayStatus(day).tone}`">
-                  <span><b>Day {{ day.day_number }}</b>{{ formatDay(day.date) }}</span>
+                  <span><b>ថ្ងៃទី {{ day.day_number }} · Day {{ day.day_number }}</b>{{ formatDay(day.date) }}</span>
                   <small><i aria-hidden="true" />{{ dayStatus(day).text }}</small>
                 </li>
               </ul>
             </section>
 
             <div class="rp-actions">
-              <RouterLink v-if="registration.event_id" class="rp-btn rp-btn--ghost" :to="`/events/${registration.event_id}#agenda`"><AppIcon name="list" :size="16" />Agenda</RouterLink>
-              <RouterLink v-if="registration.can_edit && status.key === 'ok'" class="rp-btn rp-btn--ghost" :to="`/registration/${registration.id}/edit`"><AppIcon name="pen" :size="16" />Edit details</RouterLink>
+              <RouterLink v-if="registration.event_id" class="rp-btn rp-btn--ghost" :to="`/events/${registration.event_id}#agenda`"><AppIcon name="list" :size="16" />កម្មវិធី / Agenda</RouterLink>
+              <RouterLink v-if="registration.can_edit && status.key === 'ok'" class="rp-btn rp-btn--ghost" :to="`/registration/${registration.id}/edit`"><AppIcon name="pen" :size="16" />កែព័ត៌មាន / Edit details</RouterLink>
             </div>
           </div>
         </article>
 
         <!-- What happens next -->
         <section v-if="showSteps" class="rp-card rp-steps" aria-labelledby="rp-steps-title">
-          <h2 id="rp-steps-title">How to check in</h2>
+          <h2 id="rp-steps-title">របៀបចុះវត្តមាន / How to check in</h2>
           <ol>
             <li v-for="(step, index) in steps" :key="step.title">
               <span class="rp-steps__num">{{ index + 1 }}</span>
-              <span><strong>{{ step.title }}</strong><small>{{ step.text }}</small></span>
+              <span><strong>{{ step.title }}</strong><small lang="km">{{ step.km }}</small><small class="rp-en">{{ step.text }}</small></span>
               <AppIcon :name="step.icon" :size="18" class="rp-steps__icon" />
             </li>
           </ol>
         </section>
         <section v-else-if="status.key === 'in'" class="rp-card rp-done">
           <AppIcon name="check-circle" :size="22" />
-          <p v-if="multiDay">You’ve checked in on <strong>{{ daysAttended }} of {{ registration.attendance_days.length }} days</strong>, most recently <strong>{{ fmtDay(registration.checked_in_at) }}</strong> at <strong>{{ fmtTime(registration.checked_in_at) }}</strong>.<template v-if="daysAttended < registration.attendance_days.length"> Bring the same QR code on the other days.</template><template v-else> Thanks for coming!</template></p>
-          <p v-else>You checked in on <strong>{{ fmtDay(registration.checked_in_at) }}</strong> at <strong>{{ fmtTime(registration.checked_in_at) }}</strong>. Thanks for coming!</p>
+          <div>
+          <p v-if="multiDay" lang="km">អ្នកបានចុះវត្តមាន <strong>{{ daysAttended }} ក្នុងចំណោម {{ registration.attendance_days.length }} ថ្ងៃ</strong>។{{ daysAttended < registration.attendance_days.length ? ' សូមយកកូដ QR ដដែលមកនៅថ្ងៃផ្សេងទៀត។' : ' សូមអរគុណដែលបានចូលរួម!' }}</p>
+          <p v-else lang="km">អ្នកបានចុះវត្តមានរួចរាល់។ សូមអរគុណដែលបានចូលរួម!</p>
+          <p v-if="multiDay" class="rp-en">You’ve checked in on <strong>{{ daysAttended }} of {{ registration.attendance_days.length }} days</strong>, most recently <strong>{{ fmtDay(registration.checked_in_at) }}</strong> at <strong>{{ fmtTime(registration.checked_in_at) }}</strong>.<template v-if="daysAttended < registration.attendance_days.length"> Bring the same QR code on the other days.</template><template v-else> Thanks for coming!</template></p>
+          <p v-else class="rp-en">You checked in on <strong>{{ fmtDay(registration.checked_in_at) }}</strong> at <strong>{{ fmtTime(registration.checked_in_at) }}</strong>. Thanks for coming!</p>
+          </div>
         </section>
       </template>
     </section>
@@ -239,6 +245,9 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 .rp-success p { margin: 1px 0 0; color: var(--rp-text); font-size: .88rem; line-height: 1.45; }
 .rp-success a { color: var(--rp-brand-dark); font-weight: 700; }
 .rp-success__message { font-weight: 600; }
+.rp [lang="km"] { line-height: 1.65; }
+.rp-en { color: var(--rp-muted); font-size: .92em; }
+.rp-success .rp-en { margin-top: 0; font-size: .82rem; }
 
 /* The pass */
 .rp-pass { overflow: hidden; border: 1px solid var(--rp-line); border-radius: 22px; background: #fff; box-shadow: 0 18px 40px -18px rgba(23, 54, 95, .28), 0 2px 6px rgba(23, 54, 95, .05); }
@@ -261,7 +270,8 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 .rp-qr :deep(canvas) { display: block; width: 210px !important; height: 210px !important; }
 .rp-qr.is-used { opacity: .45; }
 .rp-code { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; border-radius: 10px; background: var(--rp-soft); color: var(--rp-ink); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.05rem; font-weight: 700; letter-spacing: .06em; }
-.rp-hint { max-width: 300px; margin: 0; color: var(--rp-muted); font-size: .84rem; }
+.rp-hint { display: grid; gap: 1px; max-width: 320px; margin: 0; color: var(--rp-text); font-size: .86rem; }
+.rp-hint .rp-en { font-size: .8rem; }
 .rp-download { width: 100%; max-width: 320px; min-height: 48px; margin-top: 4px; font-size: .98rem; }
 .rp-notice { min-height: 1.3em; margin: 0; color: var(--rp-brand-dark); font-size: .86rem; font-weight: 600; }
 
@@ -274,10 +284,10 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 .rp-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
 .rp-facts > div { display: grid; gap: 1px; min-width: 0; }
 .rp-facts__wide { grid-column: 1 / -1; }
-.rp-facts dt { color: var(--rp-muted); font-size: .74rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.rp-facts dt { color: var(--rp-muted); font-size: .78rem; font-weight: 700; }
 .rp-facts dd { margin: 0; color: var(--rp-ink); font-weight: 600; overflow-wrap: anywhere; }
 .rp-days { display: grid; gap: 8px; }
-.rp-days h2 { margin: 0; color: var(--rp-muted); font-size: .74rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.rp-days h2 { margin: 0; color: var(--rp-muted); font-size: .78rem; font-weight: 700; }
 .rp-days ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .rp-days li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid var(--rp-line); border-radius: 12px; background: var(--rp-soft); }
 .rp-days li span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; color: var(--rp-muted); font-size: .88rem; }
@@ -289,6 +299,8 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 .rp-days li.is-wait small { color: #8a5a06; }
 .rp-days li.is-off small { color: #b42318; }
 .rp-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; }
+/* Khmer and English labels can be long: let them wrap instead of running out of the button. */
+.rp-actions .rp-btn { padding: 8px 10px; line-height: 1.3; text-align: center; white-space: normal; }
 .rp-icon-btn { display: inline-grid; width: 32px; height: 32px; padding: 0; place-items: center; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--rp-muted); cursor: pointer; }
 .rp-icon-btn:hover { border-color: var(--rp-line); background: #fff; color: var(--rp-ink); transform: none; }
 
@@ -300,12 +312,14 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 .rp-steps li + li { border-top: 1px solid #eef2f6; }
 .rp-steps li > span:nth-child(2) { display: grid; flex: 1; gap: 1px; min-width: 0; }
 .rp-steps strong { color: var(--rp-ink); font-size: .93rem; }
-.rp-steps small { color: var(--rp-muted); font-size: .84rem; }
+.rp-steps small { color: var(--rp-text); font-size: .84rem; }
+.rp-steps small.rp-en { color: var(--rp-muted); font-size: .8rem; }
 .rp-steps__num { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: 50%; background: var(--rp-brand-soft); color: var(--rp-brand-dark); font-size: .88rem; font-weight: 800; }
 .rp-steps__icon { flex: none; color: #9fb1c3; }
 .rp-done { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 16px 20px; color: var(--rp-brand-dark); }
 .rp-done > svg { flex: none; }
 .rp-done p { margin: 0; color: var(--rp-text); }
+.rp-done p.rp-en { margin-top: 2px; font-size: .86rem; }
 
 /* Empty / loading */
 .rp-empty { display: grid; justify-items: center; gap: 8px; padding: 48px 24px; text-align: center; }
