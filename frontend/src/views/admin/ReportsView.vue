@@ -492,16 +492,22 @@ const filterDescription = computed(() => [
 ].filter(Boolean).join(' · '))
 
 /** The filtered list with every day's status, plus a summary sheet of male/female attendance per day. */
+// The list's columns, on screen and in Excel, PDF and Print alike: Attendee, Gender, Contact, Code, each day, Days.
+const listHeaders = (dayHeading) => ['Attendee', 'Gender', 'Contact', 'Code', ...reportDays.value.map(dayHeading), 'Days']
+const listCells = (row) => [
+  row.name || 'Unnamed attendee', genderLabel(row.gender), [row.phone, row.email].filter(Boolean).join(' · '), row.registration_code || '',
+  ...reportDays.value.map((day) => {
+    const attendance = dayOf(row, day.date)
+    return `${statusWords[attendance.status]}${attendance.checked_in_at ? ` · ${checkInParts(attendance.checked_in_at).time}` : ''}`
+  }),
+  `${daysPresent(row)} of ${eventDayList.value.length || reportDays.value.length}`,
+]
+
 const exportAttendeesCsv = async () => {
   const days = reportDays.value
-  const headers = ['No.', 'Name', 'Gender', ...Object.values(demographicLabels), 'Phone', 'Email', 'Registration Code', ...days.flatMap((day) => [`${dayColumnLabel(day)} (${day.date})`, `${dayColumnLabel(day)} Check-in Time`]), 'Days Attended']
-  const rows = attendeeRows.value.map((row, index) => [
-    index + 1, row.name || '', genderLabel(row.gender), ...Object.values(demographicFields).map((keys) => demographicValue(row, keys)),
-    row.phone || '', row.email || '', row.registration_code || '',
-    ...days.flatMap((day) => [statusWords[dayOf(row, day.date).status], checkInParts(dayOf(row, day.date).checked_in_at).time]),
-    daysPresent(row),
-  ])
-  const widths = [{ wch: 5 }, { wch: 26 }, { wch: 11 }, { wch: 22 }, { wch: 28 }, { wch: 36 }, { wch: 16 }, { wch: 28 }, { wch: 24 }, ...days.flatMap(() => [{ wch: 20 }, { wch: 16 }]), { wch: 13 }]
+  const headers = listHeaders((day) => `${dayColumnLabel(day)} (${formatDay(day.date)})`)
+  const rows = attendeeRows.value.map(listCells)
+  const widths = [{ wch: 28 }, { wch: 11 }, { wch: 40 }, { wch: 26 }, ...days.map(() => ({ wch: 22 })), { wch: 10 }]
   const total = stats.value || {}
   const summaryRows = [
     ['Event', selectedEvent.value?.name || ''],
@@ -547,18 +553,12 @@ const exportAttendeesCsv = async () => {
  */
 const reportTable = () => {
   const dayText = combined.value ? 'All days' : selectedReportDay.value && multiDayReport.value ? dayLabel(selectedReportDay.value, { year: true }) : ''
-  const cell = (attendance) => `${statusWords[attendance.status]}${attendance.checked_in_at ? ` · ${checkInParts(attendance.checked_in_at).time}` : ''}`
   const totals = stats.value ? `Event: ${stats.value.attended} of ${stats.value.registered} attended (male ${stats.value.male_attended}, female ${stats.value.female_attended}) · ${stats.value.check_ins} check-ins` : ''
   return {
     title: `${selectedEvent.value?.name || 'Event'} — attendance`,
     subtitle: [dayText, `${attendeeRows.value.length} listed`, filterDescription.value ? `Showing: ${filterDescription.value}` : '', totals].filter(Boolean).join(' · '),
-    headers: ['#', 'Participant', 'Gender', 'Code', 'Phone', ...(combined.value ? [...reportDays.value.map((day) => dayLabel(day)), 'Days'] : ['Status', 'Check-in date', 'Check-in time'])],
-    rows: attendeeRows.value.map((row, index) => [
-      index + 1, row.name || 'Unnamed attendee', genderLabel(row.gender), row.registration_code || '', row.phone || '',
-      ...(combined.value
-        ? [...reportDays.value.map((day) => cell(dayOf(row, day.date))), `${daysPresent(row)} of ${eventDayList.value.length || reportDays.value.length}`]
-        : [statusWords[dayOf(row).status], checkInParts(dayOf(row).checked_in_at).date, checkInParts(dayOf(row).checked_in_at).time]),
-    ]),
+    headers: listHeaders((day) => dayLabel(day)),
+    rows: attendeeRows.value.map(listCells),
   }
 }
 
@@ -904,8 +904,9 @@ onMounted(loadReports)
                 <th scope="col">Gender</th>
                 <th scope="col">Contact</th>
                 <th scope="col">Code</th>
-                <template v-if="combined">
-                  <th v-for="day in reportDays" :key="day.date" scope="col">{{ dayColumnLabel(day) }}<small>{{ formatDay(day.date) }}</small></th>
+                <!-- The same columns on every tab (all days or one day): each day, then Days. -->
+                <template v-if="reportDays.length">
+                  <th v-for="day in reportDays" :key="day.date" scope="col" :class="{ 'is-shown-day': multiDayReport && attendeeDay === day.date }">{{ dayColumnLabel(day) }}<small>{{ formatDay(day.date) }}</small></th>
                   <th scope="col" class="att-days-head">Days</th>
                 </template>
                 <template v-else>
@@ -928,8 +929,8 @@ onMounted(loadReports)
                   <td class="att-gender-cell" data-label="Gender"><span class="gender-tag" :class="`is-${row.gender || 'unknown'}`">{{ genderLabel(row.gender) }}</span></td>
                   <td class="att-contact" data-label="Contact">{{ row.phone || '—' }}<small v-if="row.email">{{ row.email }}</small></td>
                   <td class="att-code" data-label="Code">{{ row.registration_code || row.id }}</td>
-                  <template v-if="combined">
-                    <td v-for="day in reportDays" :key="day.date" class="att-day-cell" :data-label="`${dayColumnLabel(day)} · ${formatDay(day.date)}`">
+                  <template v-if="reportDays.length">
+                    <td v-for="day in reportDays" :key="day.date" class="att-day-cell" :class="{ 'is-shown-day': multiDayReport && attendeeDay === day.date }" :data-label="`${dayColumnLabel(day)} · ${formatDay(day.date)}`">
                       <span class="checkin-pill" :class="statusClass[dayOf(row, day.date).status]">{{ statusWords[dayOf(row, day.date).status] }}</span>
                       <small v-if="dayOf(row, day.date).checked_in_at" class="att-day-time">{{ checkInParts(dayOf(row, day.date).checked_in_at).time }}</small>
                     </td>
@@ -945,7 +946,7 @@ onMounted(loadReports)
                   <td class="attendee-expand-cell"><button type="button" class="attendee-expand-btn" :aria-expanded="expandedId === row.id" :aria-label="`${expandedId === row.id ? 'Hide' : 'Show'} details for ${row.name || 'attendee'}`" @click.stop="toggleProfile(row)"><AppIcon :name="expandedId === row.id ? 'chevron-down' : 'chevron-right'" :size="16" /></button></td>
                 </tr>
                 <tr v-if="expandedId === row.id" class="attendee-profile-row">
-                  <td :colspan="combined ? 6 + reportDays.length : 8">
+                  <td :colspan="reportDays.length ? 6 + reportDays.length : 8">
                     <div class="attendee-profile">
                       <aside class="profile-id-card">
                         <span class="profile-avatar-lg" :style="{ '--avatar-hue': avatarHue(row.name) }">{{ initials(row.name) }}</span>
@@ -1156,6 +1157,9 @@ onMounted(loadReports)
 /* Each day: the status with the check-in time under it; Days: "1" over "of 2". */
 .att-day-time { display: block; margin-top: 4px; color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .att-days-head, .att-days-cell { text-align: right; }
+/* The day picked in the tabs above. */
+.att-table th.is-shown-day { background: var(--present-bg); color: var(--present-text); }
+.att-table td.is-shown-day { background: #f6fcf9; }
 .att-days-cell { white-space: nowrap; }
 .att-days-cell .att-days b { display: block; font-size: 1rem; }
 .att-days-cell .att-days small { color: var(--faint); font-size: .78rem; }
