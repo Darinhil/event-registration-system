@@ -374,6 +374,18 @@ watch(reportDays, (days) => {
 })
 // The list's usual view: who checked in (on the chosen day). Anything else counts as a filter.
 const defaultShow = computed(() => checkedInFor(attendeeDay.value))
+// Registered counted the way check-ins are: once per person per day (13 people × 2 days = 26), so "All days"
+// compares like with like. The number of people is shown beside it.
+const registeredAllDays = computed(() => reportDays.value.reduce((total, day) => total + Number(day.registered || 0), 0) || Number(stats.value?.registered || 0))
+const registeredPeopleNote = computed(() => {
+  const people = Number(stats.value?.registered || 0)
+  const days = reportDays.value.length
+  return `${people} ${people === 1 ? 'person' : 'people'}${days > 1 ? ` × ${days} days` : ''}`
+})
+// The tabs above the list: everyone registered, or who checked in on all days / one day.
+const showingRegistered = computed(() => attendeeShow.value === 'all' && attendeeDay.value === 'all')
+const showRegistered = () => { attendeeDay.value = 'all'; attendeeShow.value = 'all' }
+const showCheckedIn = (day) => { attendeeDay.value = day; attendeeShow.value = checkedInFor(day) }
 const hasAttendeeFilters = computed(() => attendeeShow.value !== defaultShow.value || attendeeGender.value !== 'all' || Boolean(attendeeSearch.value.trim())
   || Object.values(demographicFilters.value).some(Boolean))
 const clearAttendeeFilters = () => {
@@ -723,8 +735,8 @@ onMounted(loadReports)
         <dl v-if="stats && !detailLoading" class="att-summary" aria-label="Attendance summary">
           <div class="att-stat">
             <dt><span class="att-stat__icon"><AppIcon name="users" :size="16" /></span>Registered</dt>
-            <dd>{{ stats.registered.toLocaleString() }}</dd>
-            <p :title="stats.unknown_registered + stats.other_registered ? `${stats.unknown_registered + stats.other_registered} other or not stated` : ''">{{ stats.male_registered }} male · {{ stats.female_registered }} female</p>
+            <dd>{{ registeredAllDays.toLocaleString() }}</dd>
+            <p :title="`${stats.male_registered} male · ${stats.female_registered} female${stats.unknown_registered + stats.other_registered ? ` · ${stats.unknown_registered + stats.other_registered} other or not stated` : ''}`">{{ registeredPeopleNote }}</p>
           </div>
           <div class="att-stat">
             <!-- Counted once per person per day, so it can be higher than the number registered: the breakdown says so. -->
@@ -793,15 +805,23 @@ onMounted(loadReports)
           </div>
         </section>
 
-        <!-- Who checked in, day by day: each tab shows its count and lists that day's check-ins. -->
-        <div v-if="multiDayReport && stats && !detailLoading" class="att-daytabs" role="group" aria-label="Checked in by day">
-          <button type="button" class="att-daytab" :class="{ active: attendeeDay === 'all' }" :aria-pressed="attendeeDay === 'all'" @click="attendeeDay = 'all'">
-            <span>All days</span><b>{{ stats.attended }}</b>
+        <!-- Quick views of the list, each with its count: everyone registered, then who checked in (all days, then each day). -->
+        <div v-if="stats && !detailLoading" class="att-daytabs" role="group" aria-label="Show registered or checked-in attendees">
+          <button type="button" class="att-daytab att-daytab--registered" :class="{ active: showingRegistered }" :aria-pressed="showingRegistered" :title="`${registeredAllDays} registered in total · ${registeredPeopleNote}`" @click="showRegistered">
+            <span>Registered</span><b>{{ registeredAllDays }}</b>
           </button>
-          <button v-for="day in reportDays" :key="day.date" type="button" class="att-daytab" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" :title="`${day.present} checked in on ${dayLabel(day, { year: true })}`" @click="attendeeDay = day.date">
-            <span>{{ dayColumnLabel(day) }}<small>{{ formatDay(day.date) }}</small></span><b>{{ day.present }}</b>
+          <template v-if="multiDayReport">
+            <!-- All days: the total of the day counts (a person who came twice counts twice); the hover says how many people. -->
+            <button type="button" class="att-daytab" :class="{ active: !showingRegistered && attendeeDay === 'all' }" :aria-pressed="!showingRegistered && attendeeDay === 'all'" :title="`${stats.check_ins} check-ins in total · ${stats.attended} ${stats.attended === 1 ? 'person' : 'people'}`" @click="showCheckedIn('all')">
+              <span>All days</span><b>{{ stats.check_ins }}</b>
+            </button>
+            <button v-for="day in reportDays" :key="day.date" type="button" class="att-daytab" :class="{ active: !showingRegistered && attendeeDay === day.date }" :aria-pressed="!showingRegistered && attendeeDay === day.date" :title="`${day.present} checked in on ${dayLabel(day, { year: true })}`" @click="showCheckedIn(day.date)">
+              <span>{{ dayColumnLabel(day) }}<small>{{ formatDay(day.date) }}</small></span><b>{{ day.present }}</b>
+            </button>
+          </template>
+          <button v-else type="button" class="att-daytab" :class="{ active: !showingRegistered }" :aria-pressed="!showingRegistered" @click="showCheckedIn('all')">
+            <span>Checked in</span><b>{{ stats.attended }}</b>
           </button>
-          <span class="att-daytabs__note">checked in</span>
         </div>
 
         <div v-if="detail && !detailLoading" class="att-filters" role="group" aria-label="Search and filter attendees">
@@ -1053,7 +1073,8 @@ onMounted(loadReports)
 .att-daytab.active small { color: rgba(255, 255, 255, .8); }
 .att-daytab.active b { background: #fff; color: #0b7f62; }
 .att-daytab:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
-.att-daytabs__note { align-self: center; flex: none; color: var(--faint); font-size: .82rem; }
+.att-daytab--registered { margin-right: 6px; }
+.att-daytab--registered b { background: #eef2f6; color: var(--ink); }
 
 /* Search and filters */
 .att-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 20px 10px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
