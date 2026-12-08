@@ -700,9 +700,8 @@ onMounted(loadReports)
       <article v-if="selectedEvent" id="rp-attendees" ref="attendeePanel" tabindex="-1" class="reports-panel attendee-report-panel" aria-labelledby="rp-attendees-title">
         <header class="att-head">
           <div class="att-head__title">
-            <p class="att-eyebrow"><AppIcon name="users" :size="14" />Attendee report</p>
             <h2 id="rp-attendees-title">{{ selectedEvent.name }}</h2>
-            <p v-if="detail && !detailLoading" class="att-head__meta"><template v-if="selectedReportDay && multiDayReport">{{ dayLabel(selectedReportDay, { year: true }) }} · </template><template v-else-if="combined">All days · </template>{{ summary.checked_in }} {{ combined ? 'attended at least one day' : 'present' }} · {{ summary.total }} registered<template v-if="hasAttendeeFilters"> · {{ attendeeRows.length }} shown</template></p>
+            <p v-if="detail && !detailLoading" class="att-head__meta"><template v-if="selectedReportDay && multiDayReport">{{ dayLabel(selectedReportDay) }} · </template>{{ summary.checked_in }} {{ combined ? 'attended' : 'present' }} · {{ summary.total }} registered</p>
           </div>
           <div class="att-actions" role="group" aria-label="Export attendance">
             <button type="button" class="rp-btn rp-btn--secondary rp-btn--sm rp-btn--excel" :disabled="detailLoading || !attendeeRows.length" :title="hasAttendeeFilters ? 'Export the filtered attendees, every day, with a summary sheet' : 'Export all attendees, every day, with a summary sheet'" :aria-label="`Export ${hasAttendeeFilters ? 'filtered ' : ''}attendance to Excel`" @click="exportAttendeesCsv"><AppIcon name="file-spreadsheet" :size="17" />Excel</button>
@@ -717,48 +716,41 @@ onMounted(loadReports)
           <div class="att-stat">
             <dt><span class="att-stat__icon"><AppIcon name="users" :size="16" /></span>Registered</dt>
             <dd>{{ stats.registered.toLocaleString() }}</dd>
-            <p>{{ stats.male_registered }} male · {{ stats.female_registered }} female<template v-if="stats.unknown_registered + stats.other_registered"> · {{ stats.unknown_registered + stats.other_registered }} other / not stated</template></p>
-          </div>
-          <div class="att-stat att-stat--in">
-            <dt><span class="att-stat__icon"><AppIcon name="user-check" :size="16" /></span>Attended</dt>
-            <dd>{{ stats.attended.toLocaleString() }}<small>{{ percent(stats.attended, stats.registered) }}%</small></dd>
-            <p>came at least one day</p>
-            <span class="att-meter" role="presentation"><span :style="{ width: `${percent(stats.attended, stats.registered)}%` }" /></span>
+            <p :title="stats.unknown_registered + stats.other_registered ? `${stats.unknown_registered + stats.other_registered} other or not stated` : ''">{{ stats.male_registered }} male · {{ stats.female_registered }} female</p>
           </div>
           <div class="att-stat">
-            <dt><span class="att-stat__icon"><AppIcon name="calendar-check" :size="16" /></span>Total check-ins</dt>
+            <!-- Counted once per person per day, so it can be higher than the number registered: the breakdown says so. -->
+            <dt><span class="att-stat__icon"><AppIcon name="calendar-check" :size="16" /></span>Check-ins (all days)</dt>
             <dd>{{ stats.check_ins.toLocaleString() }}</dd>
-            <p>across {{ stats.days }} {{ stats.days === 1 ? 'day' : 'days' }} · one per person per day</p>
+            <p v-if="reportDays.length > 1 && reportDays.length <= 3">{{ reportDays.map((day) => `${dayColumnLabel(day)}: ${day.present}`).join(' · ') }} · {{ stats.attended }} {{ stats.attended === 1 ? 'person' : 'people' }}</p>
+            <p v-else>{{ stats.attended }} {{ stats.attended === 1 ? 'person' : 'people' }}<template v-if="stats.days > 1"> over {{ stats.days }} days</template></p>
           </div>
           <div class="att-stat att-stat--male">
             <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>Male attended</dt>
             <dd>{{ stats.male_attended.toLocaleString() }}<small>{{ percent(stats.male_attended, stats.male_registered) }}%</small></dd>
-            <p>of {{ stats.male_registered }} male registered</p>
+            <p>of {{ stats.male_registered }}</p>
             <span class="att-meter" role="presentation"><span :style="{ width: `${percent(stats.male_attended, stats.male_registered)}%` }" /></span>
           </div>
           <div class="att-stat att-stat--female">
             <dt><span class="att-stat__icon"><AppIcon name="user" :size="16" /></span>Female attended</dt>
             <dd>{{ stats.female_attended.toLocaleString() }}<small>{{ percent(stats.female_attended, stats.female_registered) }}%</small></dd>
-            <p>of {{ stats.female_registered }} female registered</p>
+            <p>of {{ stats.female_registered }}</p>
             <span class="att-meter" role="presentation"><span :style="{ width: `${percent(stats.female_attended, stats.female_registered)}%` }" /></span>
           </div>
         </dl>
 
         <!-- One column per event day; select a day to show only that day's check-ins below. -->
         <section v-if="reportDays.length && !detailLoading" class="att-daily" aria-labelledby="att-daily-title">
-          <div class="att-section-head">
-            <h3 id="att-daily-title">Daily attendance</h3>
-            <p>Select a day to show only that day below.</p>
-          </div>
+          <h3 id="att-daily-title" class="att-section-title">Daily attendance</h3>
           <div class="att-daily__wrap">
             <table class="att-daily__table">
               <thead>
                 <tr>
-                  <th scope="col">Attendance</th>
+                  <th scope="col"><span class="sr-only">Attendance</span></th>
                   <th v-for="day in reportDays" :key="day.date" scope="col">
                     <button type="button" class="att-day-btn" :class="{ active: attendeeDay === day.date }" :aria-pressed="attendeeDay === day.date" :title="attendeeDay === day.date ? 'Show all days' : `Show only ${dayLabel(day)}`" @click="attendeeDay = attendeeDay === day.date ? 'all' : day.date">
                       <strong>{{ dayColumnLabel(day) }}<small v-if="day.is_today" class="att-today">Today</small></strong>
-                      <span>{{ formatDay(day.date, { year: true }) }}</span>
+                      <span>{{ formatDay(day.date) }}</span>
                     </button>
                   </th>
                 </tr>
@@ -773,7 +765,7 @@ onMounted(loadReports)
                     <span class="att-total"><b>{{ day.present }}</b><span class="att-rate" role="presentation"><span :style="{ width: `${Math.min(100, day.rate)}%` }" /></span><small>{{ day.rate }}%</small></span>
                   </td>
                 </tr>
-                <tr><th scope="row">Absent / not yet</th><td v-for="day in reportDays" :key="day.date"><span v-if="day.is_past" class="att-tag is-absent">{{ day.absent }} absent</span><span v-else class="att-tag is-pending">{{ day.not_yet }} not yet</span></td></tr>
+                <tr><th scope="row">Absent</th><td v-for="day in reportDays" :key="day.date"><span v-if="day.is_past" class="att-tag is-absent">{{ day.absent }} absent</span><span v-else class="att-tag is-pending">{{ day.not_yet }} not yet</span></td></tr>
               </tbody>
             </table>
           </div>
@@ -868,8 +860,8 @@ onMounted(loadReports)
                   <td class="att-code" data-label="Code">{{ row.registration_code || row.id }}</td>
                   <template v-if="combined">
                     <td v-for="day in reportDays" :key="day.date" class="att-day-cell" :data-label="`${dayColumnLabel(day)} · ${formatDay(day.date)}`">
-                      <span class="checkin-pill" :class="statusClass[dayOf(row, day.date).status]">{{ statusWords[dayOf(row, day.date).status] }}</span>
-                      <small v-if="dayOf(row, day.date).checked_in_at">{{ checkInParts(dayOf(row, day.date).checked_in_at).time }}</small>
+                      <!-- The check-in time is in the tooltip, keeping each row to one line (exports include it). -->
+                      <span class="checkin-pill" :class="statusClass[dayOf(row, day.date).status]" :title="dayOf(row, day.date).checked_in_at ? `Checked in at ${checkInParts(dayOf(row, day.date).checked_in_at).time}` : ''">{{ statusWords[dayOf(row, day.date).status] }}</span>
                     </td>
                     <td class="att-days-cell" data-label="Attended">
                       <span class="att-days"><b>{{ daysPresent(row) }}</b>/{{ eventDayList.length || reportDays.length }}</span>
@@ -930,7 +922,7 @@ onMounted(loadReports)
           <button type="button" aria-label="Previous page" :disabled="attendeePage <= 1" @click="attendeePage--"><AppIcon name="chevron-left" :size="16" /></button>
           <span aria-current="page" :aria-label="`Page ${attendeePage} of ${attendeePageCount}`">{{ attendeePage }} / {{ attendeePageCount }}</span>
           <button type="button" aria-label="Next page" :disabled="attendeePage >= attendeePageCount" @click="attendeePage++"><AppIcon name="chevron-right" :size="16" /></button>
-          <small>{{ (attendeePage - 1) * attendeePageSize + 1 }}–{{ Math.min(attendeePage * attendeePageSize, attendeeRows.length) }} of {{ attendeeRows.length }} · Excel and Print include all</small>
+          <small>{{ (attendeePage - 1) * attendeePageSize + 1 }}–{{ Math.min(attendeePage * attendeePageSize, attendeeRows.length) }} of {{ attendeeRows.length }}</small>
         </nav>
 
         <div v-if="!detailLoading && !attendeeRows.length && !detailError" class="event-empty-state">
@@ -973,51 +965,44 @@ onMounted(loadReports)
 .reports-panel { min-width: 0; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 24px -16px rgba(15, 23, 42, .16); }
 .attendee-report-panel { overflow: hidden; scroll-margin-top: 16px; }
 .attendee-report-panel:focus { outline: none; }
-.att-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px 20px; padding: 22px 24px 18px; border-bottom: 1px solid #eef2f6; background: linear-gradient(180deg, #fbfdfc 0%, #fff 100%); }
+.att-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 16px 20px 14px; border-bottom: 1px solid #eef2f6; background: linear-gradient(180deg, #fbfdfc 0%, #fff 100%); }
 .att-head__title { min-width: 0; flex: 1 1 320px; }
-.att-eyebrow { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 6px; color: #0b7f62; font-size: .74rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .att-head h2 { margin: 0; color: var(--ink); font-size: clamp(1.2rem, 2vw, 1.5rem); font-weight: 800; letter-spacing: -.02em; line-height: 1.25; overflow-wrap: anywhere; }
-.att-head__meta { margin: 6px 0 0; color: var(--muted); font-size: .9rem; }
+.att-head__meta { margin: 3px 0 0; color: var(--muted); font-size: .9rem; }
 .att-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .att-close { display: grid; place-items: center; width: 36px; height: 36px; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--muted); cursor: pointer; }
 .att-close:hover { border-color: #f3c1c7; background: #fff6f5; color: var(--absent-text); }
 .att-close:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
 
 /* Summary cards */
-.att-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 20px 24px 6px; }
-.att-stat { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.att-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 14px 20px 2px; }
+.att-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
 .att-stat dt { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .84rem; font-weight: 700; }
-.att-stat__icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: #eef2f6; color: var(--text); }
-.att-stat dd { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 0; color: var(--ink); font-size: 1.75rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.att-stat__icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 8px; background: #eef2f6; color: var(--text); }
+.att-stat dd { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 0; color: var(--ink); font-size: 1.5rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .att-stat dd small { color: var(--muted); font-size: .9rem; font-weight: 700; letter-spacing: 0; }
 .att-stat p { margin: 0; color: var(--faint); font-size: .8rem; line-height: 1.4; }
-.att-stat--in { border-color: #cdebdf; background: #f6fcf9; }
-.att-stat--in .att-stat__icon { background: var(--present-bg); color: var(--present-text); }
-.att-stat--in dd { color: var(--present-text); }
 .att-stat--male { border-color: #d6e4fb; background: #f8fbff; }
 .att-stat--male .att-stat__icon { background: var(--male-bg); color: var(--male-text); }
 .att-stat--male dd { color: var(--male-text); }
 .att-stat--female { border-color: #f7d4e5; background: #fffafc; }
 .att-stat--female .att-stat__icon { background: var(--female-bg); color: var(--female-text); }
 .att-stat--female dd { color: var(--female-text); }
-.att-meter { display: block; height: 6px; margin-top: 8px; overflow: hidden; border-radius: 999px; background: #e9eef3; }
+.att-meter { display: block; height: 5px; margin-top: 6px; overflow: hidden; border-radius: 999px; background: #e9eef3; }
 .att-meter span { display: block; height: 100%; border-radius: inherit; transition: width .3s ease; }
-.att-stat--in .att-meter span { background: var(--present); }
 .att-stat--male .att-meter span { background: var(--male); }
 .att-stat--female .att-meter span { background: var(--female); }
 
 /* Section headings */
-.att-section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 10px; }
-.att-section-head h3 { margin: 0; color: var(--ink); font-size: 1rem; font-weight: 800; }
-.att-section-head p { margin: 0; color: var(--faint); font-size: .82rem; }
+.att-section-title { margin: 0 0 8px; color: var(--ink); font-size: .95rem; font-weight: 800; }
 
 /* Daily attendance */
-.att-daily { padding: 18px 24px 6px; }
+.att-daily { padding: 14px 20px 2px; }
 .att-daily__wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; }
 .att-daily__table { width: 100%; min-width: 0; border-collapse: collapse; font-size: .9rem; }
-.att-daily__table th, .att-daily__table td { padding: 10px 14px; border-bottom: 1px solid #eef2f6; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.att-daily__table th, .att-daily__table td { padding: 7px 12px; border-bottom: 1px solid #eef2f6; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .att-daily__table tr:last-child th, .att-daily__table tr:last-child td { border-bottom: 0; }
-.att-daily__table thead th { padding: 8px; background: var(--soft); vertical-align: bottom; }
+.att-daily__table thead th { padding: 5px 8px; background: var(--soft); vertical-align: bottom; }
 .att-daily__table thead th:first-child { position: sticky; left: 0; z-index: 1; color: var(--faint); font-size: .74rem; font-weight: 800; letter-spacing: .06em; text-align: left; text-transform: uppercase; }
 .att-daily__table tbody th { position: sticky; left: 0; background: #fff; color: var(--text); font-size: .86rem; font-weight: 700; text-align: left; }
 .att-daily__table tbody th i { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; }
@@ -1036,7 +1021,7 @@ onMounted(loadReports)
 .att-tag { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700; white-space: nowrap; }
 .att-tag.is-absent { background: var(--absent-bg); color: var(--absent-text); }
 .att-tag.is-pending { background: var(--pending-bg); color: var(--pending-text); }
-.att-day-btn { display: grid; justify-items: center; gap: 2px; width: 100%; min-width: 110px; margin: 0; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--muted); font-size: .76rem; font-weight: 600; cursor: pointer; }
+.att-day-btn { display: grid; justify-items: center; gap: 1px; width: 100%; min-width: 100px; margin: 0; padding: 5px 8px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--muted); font-size: .76rem; font-weight: 600; cursor: pointer; }
 .att-day-btn strong { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: .9rem; }
 .att-day-btn:hover { border-color: #a6dccb; background: #f3fbf8; }
 .att-day-btn.active { border-color: #0b7f62; background: #ecf8f4; box-shadow: inset 0 0 0 1px #0b7f62; }
@@ -1045,7 +1030,7 @@ onMounted(loadReports)
 .att-daycards { display: none; }
 
 /* Search and filters */
-.att-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 18px 24px 14px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+.att-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 20px 10px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
 .att-search { display: flex; flex: 1 1 260px; align-items: center; gap: 8px; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid #d2dfeb; border-radius: 10px; background: #fff; color: var(--faint); }
 .att-search:focus-within, .att-search.is-active { border-color: #0b7f62; box-shadow: 0 0 0 3px rgba(11, 127, 98, .12); color: #0b7f62; }
 .att-search input { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: transparent; box-shadow: none; color: var(--ink); font: inherit; font-size: .9rem; }
@@ -1068,7 +1053,7 @@ onMounted(loadReports)
 .att-table { width: 100%; min-width: 720px; border-collapse: collapse; }
 .att-table th { padding: 10px 9px; border-bottom: 1px solid #edf2f6; background: #fafcfd; color: var(--faint); font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-align: left; text-transform: uppercase; white-space: nowrap; }
 .att-table th small { display: block; margin-top: 2px; color: #9aabba; font-size: .7rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
-.att-table td { padding: 11px 9px; border-bottom: 1px solid #f0f4f7; color: var(--text); font-size: .88rem; vertical-align: middle; }
+.att-table td { padding: 8px 9px; border-bottom: 1px solid #f0f4f7; color: var(--text); font-size: .88rem; vertical-align: middle; }
 .att-table tbody tr:last-child td { border-bottom: 0; }
 .att-table td strong { display: block; color: var(--ink); font-size: .92rem; }
 .att-table td small { display: block; margin-top: 2px; color: var(--faint); font-size: .8rem; }
@@ -1078,7 +1063,9 @@ onMounted(loadReports)
 .att-table .attendee-name-cell strong { min-width: 110px; }
 .att-days { display: block; color: var(--muted); font-size: .84rem; font-variant-numeric: tabular-nums; }
 .att-days b { color: var(--ink); font-size: .95rem; }
-.att-days-cell .att-rate { margin-top: 4px; }
+.att-days-cell { white-space: nowrap; }
+.att-days-cell .att-days { display: inline-block; min-width: 30px; }
+.att-days-cell .att-rate { margin-left: 6px; }
 /* Status tags: green present, red absent, amber not yet. The global pill capitalises every word. */
 .checkin-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: .76rem; font-weight: 700; text-transform: none; white-space: nowrap; }
 .checkin-pill.checked { background: var(--present-bg); color: var(--present-text); }
@@ -1118,7 +1105,7 @@ onMounted(loadReports)
 .profile-empty { margin: 0; color: var(--faint); font-size: .84rem; }
 
 /* Ten attendees per page on screen (Excel, PDF and Print include everyone). */
-.attendee-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; margin: 12px 18px 18px; }
+.attendee-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; margin: 10px 18px 14px; }
 .attendee-pagination button, .attendee-pagination span { display: grid; place-items: center; min-width: 36px; height: 36px; padding: 0 10px; border: 1px solid #e2e9ef; border-radius: 9px; background: #fff; color: #60758a; font-variant-numeric: tabular-nums; }
 .attendee-pagination button { cursor: pointer; }
 .attendee-pagination button:disabled { color: #b5c1ca; cursor: default; }
@@ -1127,7 +1114,7 @@ onMounted(loadReports)
 .attendee-pagination small { flex-basis: 100%; color: var(--faint); font-size: .8rem; text-align: center; }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 1180px) { .att-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1180px) { .att-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 900px) {
   .attendee-profile { grid-template-columns: 1fr; }
   .profile-id-card { padding: 0 0 14px; border-right: 0; border-bottom: 1px solid #edf2f6; }
