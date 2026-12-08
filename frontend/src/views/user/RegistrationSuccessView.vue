@@ -45,12 +45,10 @@ const dateLabel = computed(() => {
 const timeLabel = computed(() => {
   if (!startsAt.value) return ''
   if (!endsAt.value) return fmtTime(startsAt.value)
-  if (multiDay.value) return `${registration.value.attendance_days?.length || 2} days · starts ${fmtTime(startsAt.value)}, ends ${fmtTime(endsAt.value)}`
+  if (multiDay.value) return `${registration.value.attendance_days?.length || 2} days · ${fmtTime(startsAt.value)} – ${fmtTime(endsAt.value)}`
   return sameDay(startsAt.value, endsAt.value) ? `${fmtTime(startsAt.value)} – ${fmtTime(endsAt.value)}` : `${fmtTime(startsAt.value)} – ${fmtDay(endsAt.value)}, ${fmtTime(endsAt.value)}`
 })
 const daysAttended = computed(() => (registration.value?.attendance_days || []).filter((item) => item.checked_in_at).length)
-const month = computed(() => startsAt.value ? new Date(startsAt.value).toLocaleDateString(undefined, { month: 'short' }) : '')
-const day = computed(() => startsAt.value ? new Date(startsAt.value).getDate() : '')
 const isPast = computed(() => Boolean((endsAt.value || startsAt.value) && new Date(endsAt.value || startsAt.value) < new Date()))
 const status = computed(() => {
   const r = registration.value
@@ -60,6 +58,7 @@ const status = computed(() => {
   return { key: 'ok', label: 'Confirmed' }
 })
 const showSteps = computed(() => status.value.key === 'ok')
+const qrUsed = computed(() => multiDay.value ? isPast.value || status.value.key === 'off' : status.value.key !== 'ok')
 
 const loadRegistration = async () => {
   const currentRequest = ++requestVersion
@@ -114,9 +113,9 @@ const copyCode = async () => {
 }
 
 const steps = [
-  { icon: 'pin', title: 'Arrive at the venue', text: 'Bring your phone and be signed in to this account.' },
-  { icon: 'scan', title: 'Scan the entrance QR', text: 'Use your phone camera on the check-in poster at the door.' },
-  { icon: 'check-circle', title: 'Tap “Check me in”', text: 'Confirm your details — you’re done in seconds.' },
+  { icon: 'pin', title: 'Arrive at the venue', text: 'Bring your phone, signed in to this account.' },
+  { icon: 'scan', title: 'Scan the entrance QR', text: 'Point your camera at the check-in poster.' },
+  { icon: 'check-circle', title: 'Tap “Check me in”', text: 'Confirm your details — done in seconds.' },
 ]
 
 watch(() => route.query.id, loadRegistration, { immediate: true })
@@ -128,7 +127,7 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
       <RouterLink class="rp-back" to="/me"><AppIcon name="arrow-left" :size="16" />My registrations</RouterLink>
 
       <!-- Loading -->
-      <div v-if="loading" class="rp-skeleton" role="status" aria-label="Loading your pass">
+      <div v-if="loading" class="rp-loading" role="status" aria-label="Loading your pass">
         <div class="rp-skel rp-skel--title" /><div class="rp-skel rp-skel--ticket" />
       </div>
 
@@ -144,83 +143,73 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
       </div>
 
       <template v-else>
-        <!-- Just registered -->
+        <!-- Just registered: one short line, so the pass is on the first screen. -->
         <div v-if="justRegistered" class="rp-success" role="status">
-          <span class="rp-success__icon"><AppIcon name="check" :size="22" /></span>
+          <span class="rp-success__icon"><AppIcon name="check" :size="18" /></span>
           <div>
             <strong>You’re registered!</strong>
+            <p>Show this QR code when you arrive. It’s always under <RouterLink to="/me">My registrations</RouterLink>.</p>
             <p v-if="registration.success_message" class="rp-success__message">{{ registration.success_message }}</p>
-            <p>Your place is confirmed. No confirmation email is sent — this pass is always available under <RouterLink to="/me">My registrations</RouterLink>.</p>
           </div>
         </div>
 
-        <header class="rp-head">
-          <div>
-            <p class="rp-eyebrow">Registration pass</p>
+        <!-- The pass: event on top, QR code in the middle, details below the tear line. -->
+        <article class="rp-pass" aria-label="Event pass">
+          <header class="rp-pass__top">
+            <span class="rp-status" :class="`is-${status.key}`"><AppIcon :name="status.key === 'in' ? 'check-circle' : status.key === 'ok' ? 'calendar-check' : 'info'" :size="14" />{{ status.label }}</span>
             <h1>{{ registration.event_name }}</h1>
-          </div>
-          <span class="rp-status" :class="`is-${status.key}`"><AppIcon :name="status.key === 'in' ? 'check-circle' : status.key === 'ok' ? 'calendar-check' : 'info'" :size="15" />{{ status.label }}</span>
-        </header>
+            <ul class="rp-meta">
+              <li><AppIcon name="calendar" :size="15" />{{ dateLabel }}</li>
+              <li v-if="timeLabel"><AppIcon name="clock" :size="15" />{{ timeLabel }}</li>
+              <li class="rp-meta__where"><AppIcon name="pin" :size="15" /><LocationLink :location="location" fallback="Venue to be confirmed" /></li>
+            </ul>
+          </header>
 
-        <!-- Ticket -->
-        <article class="rp-ticket" aria-label="Event pass">
-          <div class="rp-ticket__main">
-            <div class="rp-when">
-              <span v-if="startsAt" class="rp-cal" aria-hidden="true"><b>{{ month }}</b>{{ day }}</span>
-              <div>
-                <strong>{{ dateLabel }}</strong>
-                <span v-if="timeLabel"><AppIcon name="clock" :size="15" />{{ timeLabel }}</span>
-              </div>
+          <div class="rp-pass__qr">
+            <div v-if="qrValue" class="rp-qr" :class="{ 'is-used': qrUsed }"><QRCodeDisplay :value="qrValue" /></div>
+            <div class="rp-code">
+              <span>{{ code }}</span>
+              <button type="button" class="rp-icon-btn" aria-label="Copy registration ID" title="Copy" @click="copyCode"><AppIcon name="copy" :size="15" /></button>
             </div>
-            <p class="rp-where"><AppIcon name="pin" :size="17" /><LocationLink :location="location" fallback="Venue to be confirmed" /></p>
+            <p class="rp-hint">{{ multiDay ? 'Show this at the entrance — the same code works every day.' : 'Show this at the entrance.' }}</p>
+            <button v-if="qrValue" type="button" class="rp-btn rp-btn--primary rp-download" @click="downloadQr"><AppIcon name="download" :size="17" />Download pass</button>
+            <p class="rp-notice" role="status">{{ notice }}</p>
+          </div>
 
+          <div class="rp-pass__tear" aria-hidden="true" />
+
+          <div class="rp-pass__body">
             <dl class="rp-facts">
               <div><dt>Participant</dt><dd>{{ registration.full_name || 'Attendee' }}</dd></div>
-              <div>
-                <dt>Registration ID</dt>
-                <dd class="rp-code">
-                  <span>{{ code }}</span>
-                  <button type="button" class="rp-icon-btn" aria-label="Copy registration ID" title="Copy" @click="copyCode"><AppIcon name="copy" :size="15" /></button>
-                </dd>
-              </div>
-              <div v-if="registration.email"><dt>Email</dt><dd>{{ registration.email }}</dd></div>
               <div v-if="registration.phone || registration.telephone"><dt>Phone</dt><dd>{{ registration.phone || registration.telephone }}</dd></div>
+              <div v-if="registration.email" class="rp-facts__wide"><dt>Email</dt><dd>{{ registration.email }}</dd></div>
             </dl>
 
-            <section v-if="registration.is_multi_day && registration.attendance_days?.length" class="rp-days" aria-label="Attendance each day">
-              <p><AppIcon name="qr-code" :size="16" />Use this same QR code to check in on each day.</p>
+            <section v-if="multiDay && registration.attendance_days?.length" class="rp-days" aria-label="Attendance each day">
+              <h2>Your days</h2>
               <ul>
                 <li v-for="day in registration.attendance_days" :key="day.date" :class="`is-${dayStatus(day).tone}`">
-                  <b>Day {{ day.day_number }}</b><span>{{ formatDay(day.date) }}</span><small>{{ dayStatus(day).text }}</small>
+                  <span><b>Day {{ day.day_number }}</b>{{ formatDay(day.date) }}</span>
+                  <small><i aria-hidden="true" />{{ dayStatus(day).text }}</small>
                 </li>
               </ul>
             </section>
 
-            <div class="rp-row rp-actions">
-              <RouterLink v-if="registration.event_id" class="rp-btn rp-btn--ghost" :to="`/events/${registration.event_id}#agenda`"><AppIcon name="list" :size="16" />View agenda</RouterLink>
+            <div class="rp-actions">
+              <RouterLink v-if="registration.event_id" class="rp-btn rp-btn--ghost" :to="`/events/${registration.event_id}#agenda`"><AppIcon name="list" :size="16" />Agenda</RouterLink>
               <RouterLink v-if="registration.can_edit && status.key === 'ok'" class="rp-btn rp-btn--ghost" :to="`/registration/${registration.id}/edit`"><AppIcon name="pen" :size="16" />Edit details</RouterLink>
             </div>
           </div>
-
-          <div class="rp-ticket__stub">
-            <p class="rp-stub__label">Personal pass</p>
-            <div v-if="qrValue" class="rp-qr" :class="{ 'is-used': multiDay ? isPast || status.key === 'off' : status.key !== 'ok' }"><QRCodeDisplay :value="qrValue" /></div>
-            <p class="rp-stub__code">{{ code }}</p>
-            <p class="rp-stub__hint">Please download your personal QR Code pass for the event day in advance.</p>
-            <div v-if="qrValue" class="rp-row rp-stub__actions">
-              <button type="button" class="rp-btn rp-btn--primary" @click="downloadQr"><AppIcon name="download" :size="16" />Download</button>
-            </div>
-          </div>
         </article>
-        <p class="rp-notice" role="status">{{ notice }}</p>
 
         <!-- What happens next -->
         <section v-if="showSteps" class="rp-card rp-steps" aria-labelledby="rp-steps-title">
-          <h2 id="rp-steps-title">How to check in on the day</h2>
+          <h2 id="rp-steps-title">How to check in</h2>
           <ol>
             <li v-for="(step, index) in steps" :key="step.title">
-              <span class="rp-steps__icon"><AppIcon :name="step.icon" :size="20" /></span>
-              <span><strong>{{ index + 1 }}. {{ step.title }}</strong><small>{{ step.text }}</small></span>
+              <span class="rp-steps__num">{{ index + 1 }}</span>
+              <span><strong>{{ step.title }}</strong><small>{{ step.text }}</small></span>
+              <AppIcon :name="step.icon" :size="18" class="rp-steps__icon" />
             </li>
           </ol>
         </section>
@@ -235,88 +224,87 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 </template>
 
 <style scoped>
-.rp { --rp-ink: #17365f; --rp-text: #3d5470; --rp-muted: #6b8099; --rp-line: #dfe7ef; --rp-soft: #f6f9fc; --rp-brand: #0b7f62; --rp-brand-dark: #086a51; --rp-brand-soft: #e8f5f0; width: min(100% - 32px, 1040px); margin: 0 auto; padding: 24px 0 56px; color: var(--rp-text); font-size: 15px; line-height: 1.5; }
+.rp { --rp-ink: #17365f; --rp-text: #3d5470; --rp-muted: #6b8099; --rp-line: #dfe7ef; --rp-soft: #f6f9fc; --rp-page: #f4f7fa; --rp-brand: #0b7f62; --rp-brand-dark: #086a51; --rp-brand-soft: #e8f5f0; width: min(100% - 32px, 560px); margin: 0 auto; padding: 24px 0 56px; color: var(--rp-text); font-size: 15px; line-height: 1.5; }
 .rp button { margin: 0; }
 .rp h1, .rp h2 { color: var(--rp-ink); letter-spacing: -.01em; }
-.rp-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 16px; color: var(--rp-muted); font-weight: 600; font-size: .9rem; text-decoration: none; }
+.rp-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 14px; color: var(--rp-muted); font-weight: 600; font-size: .9rem; text-decoration: none; }
 .rp-back:hover { color: var(--rp-ink); }
-.rp-card { border: 1px solid var(--rp-line); border-radius: 16px; background: #fff; box-shadow: 0 6px 20px rgba(23, 54, 95, .05); }
+.rp-card { border: 1px solid var(--rp-line); border-radius: 18px; background: #fff; box-shadow: 0 6px 20px rgba(23, 54, 95, .05); }
 .rp-row { display: flex; flex-wrap: wrap; gap: 10px; }
 
-/* Success banner */
-.rp-success { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 20px; padding: 16px 18px; border: 1px solid #bfe5d6; border-radius: 14px; background: var(--rp-brand-soft); }
-.rp-success__icon { display: grid; width: 40px; height: 40px; flex: none; place-items: center; border-radius: 50%; background: var(--rp-brand); color: #fff; }
-.rp-success strong { color: var(--rp-brand-dark); font-size: 1.05rem; }
-.rp-success p { margin: 2px 0 0; color: var(--rp-text); font-size: .92rem; }
-.rp-success a { color: var(--rp-brand-dark); font-weight: 600; }
+/* Success line */
+.rp-success { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; padding: 12px 14px; border: 1px solid #bfe5d6; border-radius: 14px; background: var(--rp-brand-soft); }
+.rp-success__icon { display: grid; width: 32px; height: 32px; flex: none; place-items: center; border-radius: 50%; background: var(--rp-brand); color: #fff; }
+.rp-success strong { color: var(--rp-brand-dark); font-size: 1rem; }
+.rp-success p { margin: 1px 0 0; color: var(--rp-text); font-size: .88rem; line-height: 1.45; }
+.rp-success a { color: var(--rp-brand-dark); font-weight: 700; }
+.rp-success__message { font-weight: 600; }
 
-/* Heading */
-.rp-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-.rp-eyebrow { margin: 0 0 4px; color: var(--rp-brand); font-size: .76rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.rp-head h1 { margin: 0; font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
-.rp-status { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 99px; font-size: .84rem; font-weight: 700; }
-.rp-status.is-ok { background: var(--rp-brand-soft); color: var(--rp-brand-dark); }
-.rp-status.is-in { background: var(--rp-brand); color: #fff; }
-.rp-status.is-past { background: #eef2f6; color: #4e6175; }
+/* The pass */
+.rp-pass { overflow: hidden; border: 1px solid var(--rp-line); border-radius: 22px; background: #fff; box-shadow: 0 18px 40px -18px rgba(23, 54, 95, .28), 0 2px 6px rgba(23, 54, 95, .05); }
+.rp-pass__top { position: relative; display: grid; gap: 10px; padding: 20px 22px 22px; background: radial-gradient(120% 140% at 100% 0%, #13a07c 0%, transparent 55%), linear-gradient(135deg, #0b7f62 0%, #075c47 100%); color: #fff; }
+.rp-pass__top h1 { margin: 0; color: #fff; font-size: clamp(1.35rem, 5vw, 1.7rem); font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.rp-status { display: inline-flex; align-items: center; justify-self: start; gap: 6px; padding: 4px 10px; border-radius: 99px; font-size: .78rem; font-weight: 700; }
+.rp-status.is-ok, .rp-status.is-in { background: rgba(255, 255, 255, .18); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .28); }
+.rp-status.is-in { background: #fff; color: var(--rp-brand-dark); }
+.rp-status.is-past { background: rgba(255, 255, 255, .85); color: #4e6175; }
 .rp-status.is-off { background: #fdf1f0; color: #8f2a20; }
+.rp-meta { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; color: rgba(255, 255, 255, .92); font-size: .9rem; font-weight: 500; }
+.rp-meta li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.rp-meta li > svg { flex: none; margin-top: 3px; opacity: .85; }
+.rp-meta__where :deep(a), .rp-meta__where :deep(button) { color: #fff; }
+.rp-meta__where :deep(a) { text-decoration-color: rgba(255, 255, 255, .5); }
 
-/* Ticket */
-.rp-ticket { display: grid; grid-template-columns: minmax(0, 1fr) 320px; overflow: hidden; border: 1px solid var(--rp-line); border-radius: 20px; background: #fff; box-shadow: 0 12px 32px rgba(23, 54, 95, .08); }
-.rp-ticket__main { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; padding: 28px; }
-.rp-ticket__stub { position: relative; display: grid; justify-items: center; align-content: start; gap: 10px; padding: 28px 24px; border-left: 2px dashed var(--rp-line); background: var(--rp-soft); text-align: center; }
-.rp-ticket__stub::before, .rp-ticket__stub::after { position: absolute; left: -13px; width: 24px; height: 24px; border: 1px solid var(--rp-line); border-radius: 50%; background: #f4f7fa; content: ''; }
-.rp-ticket__stub::before { top: -13px; }
-.rp-ticket__stub::after { bottom: -13px; }
-.rp-when { display: flex; align-items: center; gap: 14px; }
-.rp-when > div { display: grid; gap: 2px; min-width: 0; }
-.rp-when strong { color: var(--rp-ink); font-size: 1.08rem; }
-.rp-when > div > span { display: flex; align-items: flex-start; gap: 6px; color: var(--rp-muted); }
-.rp-when > div > span svg { flex: none; margin-top: 3px; }
-.rp-cal { display: grid; width: 58px; height: 62px; flex: none; place-items: center; align-content: center; border-radius: 14px; background: var(--rp-brand); color: #fff; font-size: 1.5rem; font-weight: 700; line-height: 1.05; }
-.rp-cal b { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; opacity: .9; }
-.rp-where { display: flex; align-items: flex-start; gap: 8px; min-width: 0; margin: 0; color: var(--rp-text); font-weight: 500; overflow-wrap: anywhere; }
-.rp-where svg { flex: none; margin-top: 3px; color: var(--rp-brand); }
-.rp-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin: 0; border-top: 1px solid var(--rp-line); }
-.rp-facts > div { display: grid; gap: 2px; padding: 14px 0; border-bottom: 1px solid var(--rp-line); }
-.rp-facts > div:nth-child(odd) { padding-right: 16px; }
-.rp-facts > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
-.rp-facts dt { color: var(--rp-muted); font-size: .8rem; font-weight: 600; }
+.rp-pass__qr { display: grid; justify-items: center; gap: 10px; padding: 22px 22px 6px; text-align: center; }
+.rp-qr { padding: 12px; border: 1px solid var(--rp-line); border-radius: 18px; background: #fff; box-shadow: 0 6px 18px rgba(23, 54, 95, .08); }
+.rp-qr :deep(.qr) { margin: 0; padding: 0; border: 0; background: none; }
+.rp-qr :deep(canvas) { display: block; width: 210px !important; height: 210px !important; }
+.rp-qr.is-used { opacity: .45; }
+.rp-code { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; border-radius: 10px; background: var(--rp-soft); color: var(--rp-ink); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.05rem; font-weight: 700; letter-spacing: .06em; }
+.rp-hint { max-width: 300px; margin: 0; color: var(--rp-muted); font-size: .84rem; }
+.rp-download { width: 100%; max-width: 320px; min-height: 48px; margin-top: 4px; font-size: .98rem; }
+.rp-notice { min-height: 1.3em; margin: 0; color: var(--rp-brand-dark); font-size: .86rem; font-weight: 600; }
+
+/* Tear line with a notch on each side, like a paper ticket. */
+.rp-pass__tear { position: relative; height: 22px; margin: 4px 0; }
+.rp-pass__tear::before { position: absolute; top: 50%; right: 22px; left: 22px; border-top: 2px dashed var(--rp-line); content: ''; }
+.rp-pass__tear::after { position: absolute; top: 0; right: -12px; left: -12px; height: 22px; background: radial-gradient(circle at 11px 11px, var(--rp-page) 10px, transparent 11px) left / 22px 22px no-repeat, radial-gradient(circle at 11px 11px, var(--rp-page) 10px, transparent 11px) right / 22px 22px no-repeat; content: ''; }
+
+.rp-pass__body { display: grid; gap: 16px; padding: 6px 22px 22px; }
+.rp-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; }
+.rp-facts > div { display: grid; gap: 1px; min-width: 0; }
+.rp-facts__wide { grid-column: 1 / -1; }
+.rp-facts dt { color: var(--rp-muted); font-size: .74rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 .rp-facts dd { margin: 0; color: var(--rp-ink); font-weight: 600; overflow-wrap: anywhere; }
-.rp-days { display: grid; gap: 10px; }
-.rp-days p { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--rp-ink); font-weight: 600; font-size: .92rem; }
-.rp-days p svg { color: var(--rp-brand); }
-.rp-days ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-.rp-days li { display: grid; gap: 1px; padding: 10px 12px; border: 1px solid var(--rp-line); border-radius: 10px; background: var(--rp-soft); }
-.rp-days li b { color: var(--rp-ink); }
-.rp-days li span { color: var(--rp-muted); font-size: .85rem; }
-.rp-days li small { font-weight: 700; font-size: .8rem; }
+.rp-days { display: grid; gap: 8px; }
+.rp-days h2 { margin: 0; color: var(--rp-muted); font-size: .74rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.rp-days ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.rp-days li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid var(--rp-line); border-radius: 12px; background: var(--rp-soft); }
+.rp-days li span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; color: var(--rp-muted); font-size: .88rem; }
+.rp-days li b { color: var(--rp-ink); font-size: .92rem; }
+.rp-days li small { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 99px; background: #fff; font-size: .78rem; font-weight: 700; }
+.rp-days li small i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .rp-days li.is-in { border-color: #bfe5d6; background: var(--rp-brand-soft); }
 .rp-days li.is-in small { color: var(--rp-brand-dark); }
 .rp-days li.is-wait small { color: #8a5a06; }
 .rp-days li.is-off small { color: #b42318; }
-.rp-code { display: flex; align-items: center; gap: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.rp-icon-btn { display: inline-grid; width: 30px; height: 30px; padding: 0; place-items: center; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--rp-muted); cursor: pointer; }
-.rp-icon-btn:hover { border-color: var(--rp-line); background: var(--rp-soft); color: var(--rp-ink); transform: none; }
-.rp-stub__label { margin: 0; color: var(--rp-muted); font-size: .76rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.rp-qr { padding: 12px; border: 1px solid var(--rp-line); border-radius: 16px; background: #fff; }
-.rp-qr :deep(.qr) { margin: 0; padding: 0; border: 0; background: none; }
-.rp-qr :deep(canvas) { display: block; width: 200px !important; height: 200px !important; }
-.rp-qr.is-used { opacity: .45; }
-.rp-stub__code { margin: 0; color: var(--rp-ink); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.05rem; font-weight: 700; letter-spacing: .04em; }
-.rp-stub__hint { max-width: 240px; margin: 0; color: var(--rp-muted); font-size: .84rem; }
-.rp-stub__actions { justify-content: center; margin-top: 4px; }
-.rp-notice { min-height: 1.3em; margin: 8px 0 0; color: var(--rp-brand-dark); font-size: .88rem; font-weight: 600; text-align: center; }
+.rp-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; }
+.rp-icon-btn { display: inline-grid; width: 32px; height: 32px; padding: 0; place-items: center; border: 1px solid transparent; border-radius: 8px; background: none; color: var(--rp-muted); cursor: pointer; }
+.rp-icon-btn:hover { border-color: var(--rp-line); background: #fff; color: var(--rp-ink); transform: none; }
 
 /* Steps */
-.rp-steps { margin-top: 12px; padding: 22px 24px; }
-.rp-steps h2 { margin: 0 0 16px; font-size: 1.08rem; font-weight: 700; }
-.rp-steps ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
-.rp-steps li { display: flex; gap: 12px; }
-.rp-steps li > span:last-child { display: grid; gap: 2px; }
-.rp-steps strong { color: var(--rp-ink); font-size: .94rem; }
-.rp-steps small { color: var(--rp-muted); font-size: .85rem; }
-.rp-steps__icon { display: grid; width: 42px; height: 42px; flex: none; place-items: center; border-radius: 12px; background: var(--rp-brand-soft); color: var(--rp-brand); }
-.rp-done { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 16px 20px; color: var(--rp-brand-dark); }
+.rp-steps { margin-top: 16px; padding: 18px 20px; }
+.rp-steps h2 { margin: 0 0 12px; font-size: 1rem; font-weight: 700; }
+.rp-steps ol { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.rp-steps li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.rp-steps li + li { border-top: 1px solid #eef2f6; }
+.rp-steps li > span:nth-child(2) { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.rp-steps strong { color: var(--rp-ink); font-size: .93rem; }
+.rp-steps small { color: var(--rp-muted); font-size: .84rem; }
+.rp-steps__num { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: 50%; background: var(--rp-brand-soft); color: var(--rp-brand-dark); font-size: .88rem; font-weight: 800; }
+.rp-steps__icon { flex: none; color: #9fb1c3; }
+.rp-done { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 16px 20px; color: var(--rp-brand-dark); }
+.rp-done > svg { flex: none; }
 .rp-done p { margin: 0; color: var(--rp-text); }
 
 /* Empty / loading */
@@ -324,39 +312,33 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 .rp-empty h1 { margin: 6px 0 0; font-size: 1.4rem; }
 .rp-empty p { max-width: 420px; margin: 0 0 8px; color: var(--rp-muted); }
 .rp-empty__icon { display: grid; width: 56px; height: 56px; place-items: center; border-radius: 50%; background: #fff4dc; color: #8a5300; }
-.rp-skeleton { display: grid; gap: 16px; }
-.rp-skel { border-radius: 16px; background: linear-gradient(90deg, #eef2f6 0%, #f7f9fb 50%, #eef2f6 100%); background-size: 200% 100%; animation: rp-shimmer 1.2s ease-in-out infinite; }
-.rp-skel--title { width: 50%; height: 44px; }
-.rp-skel--ticket { height: 360px; }
+.rp-loading { display: grid; gap: 16px; }
+.rp-skel { border-radius: 18px; background: linear-gradient(90deg, #eef2f6 0%, #f7f9fb 50%, #eef2f6 100%); background-size: 200% 100%; animation: rp-shimmer 1.2s ease-in-out infinite; }
+.rp-skel--title { width: 60%; height: 44px; }
+.rp-skel--ticket { height: 520px; }
 @keyframes rp-shimmer { to { background-position: -200% 0; } }
 
 /* Buttons */
-.rp-btn { display: inline-flex; min-height: 42px; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; border: 1px solid transparent; border-radius: 10px; font: inherit; font-size: .92rem; font-weight: 600; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.rp-btn { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; border: 1px solid transparent; border-radius: 12px; font: inherit; font-size: .92rem; font-weight: 700; text-decoration: none; white-space: nowrap; cursor: pointer; }
 .rp-btn svg { flex: none; }
-.rp-btn--primary { background: var(--rp-brand); color: #fff; box-shadow: 0 6px 16px rgba(11, 127, 98, .22); }
+.rp-btn--primary { background: var(--rp-brand); color: #fff; box-shadow: 0 8px 18px -6px rgba(11, 127, 98, .45); }
 .rp-btn--primary:hover { background: var(--rp-brand-dark); transform: none; }
 .rp-btn--ghost { border-color: #cfdbe7; background: #fff; color: var(--rp-ink); }
 .rp-btn--ghost:hover { border-color: #aebfd1; background: var(--rp-soft); transform: none; }
 .rp-btn:focus-visible, .rp-icon-btn:focus-visible, .rp-back:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
 
-@media (max-width: 860px) {
-  .rp-ticket { grid-template-columns: 1fr; }
-  .rp-ticket__stub { order: -1; border-bottom: 2px dashed var(--rp-line); border-left: 0; }
-  .rp-ticket__stub::before, .rp-ticket__stub::after { top: auto; bottom: -13px; }
-  .rp-ticket__stub::before { left: -13px; }
-  .rp-ticket__stub::after { right: -13px; left: auto; }
-  .rp-steps ol { grid-template-columns: 1fr; }
-}
-@media (max-width: 560px) {
-  .rp { width: min(100% - 24px, 1040px); padding-top: 16px; }
-  .rp-ticket__main { padding: 20px; }
-  .rp-facts { grid-template-columns: 1fr; }
-  .rp-facts > div:nth-child(odd) { padding-right: 0; }
-  .rp-actions .rp-btn, .rp-stub__actions .rp-btn { flex: 1; }
+@media (max-width: 420px) {
+  .rp { width: min(100% - 24px, 560px); padding-top: 14px; }
+  .rp-pass__top { padding: 18px 18px 20px; }
+  .rp-pass__qr { padding-inline: 18px; }
+  .rp-pass__body { padding-inline: 18px; }
+  .rp-qr :deep(canvas) { width: 196px !important; height: 196px !important; }
 }
 @media (prefers-reduced-motion: reduce) { .rp-skel { animation: none; } }
 @media print {
-  :global(.un-bar), :global(footer), .rp-back, .rp-actions, .rp-stub__actions, .rp-notice, .rp-success { display: none !important; }
-  .rp-ticket { box-shadow: none; }
+  :global(.un-bar), :global(footer), .rp-back, .rp-actions, .rp-download, .rp-notice, .rp-success, .rp-icon-btn { display: none !important; }
+  .rp-pass { box-shadow: none; }
+  .rp-pass__top { color: #000; background: none; }
+  .rp-pass__top h1, .rp-meta, .rp-meta__where :deep(a) { color: #000; }
 }
 </style>
