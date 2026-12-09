@@ -187,7 +187,8 @@ const logout = async () => {
 .un-mobile { display: none; }
 .un-scrim { display: none; }
 
-.site-notices { display: grid; gap: 8px; max-width: 1180px; margin: 8px auto 0; padding: 0 20px; }
+/* The notices stay on screen while scrolling, just under the bar (68px + its border), and below its menu. */
+.site-notices { position: sticky; top: 77px; z-index: 19; display: grid; gap: 8px; max-width: 1180px; margin: 8px auto 0; padding: 0 20px; }
 .site-notice { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 11px 14px; border: 1px solid #cfe6dd; border-radius: 10px; background: #f0faf6; color: #0b4d3c; font-size: .9rem; line-height: 1.5; white-space: pre-line; }
 .site-notice svg { flex: none; margin-top: 2px; }
 .site-notice--warn { border-color: #f1d8a8; background: #fffaf0; color: #6b4504; }
@@ -208,7 +209,7 @@ const logout = async () => {
   .un-mobile .un-menu__item { min-height: 48px; font-size: 1rem; }
   .un-mobile__auth { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; }
   .un-scrim { position: fixed; inset: 0; z-index: 19; display: block; border: 0; background: rgba(17, 36, 59, .3); }
-  .site-notices { padding: 0 12px; }
+  .site-notices { top: 69px; padding: 0 12px; }
 }
 @media (max-width: 380px) {
   .un-inner { gap: 8px; padding: 0 12px; }
