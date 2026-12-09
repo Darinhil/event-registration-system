@@ -643,7 +643,7 @@ onBeforeUnmount(() => { cameraOn.value = false })
               <h2 id="ck-qr-title">Entrance QR</h2>
               <span class="ck-badge ck-badge--neutral">Self check-in</span>
             </header>
-            <p class="ck-qr__lead">Print this and place it at the entrance. Participants scan it with their phone and tap “Check me in”.</p>
+            <p class="ck-qr__lead">Print this and place it at the entrance. Participants scan it with their phone camera and are checked in straight away.</p>
 
             <div v-if="deskLoading" class="ck-qr__box ck-skeleton" />
             <div v-else-if="!selectedEventId || deskError" class="ck-qr__box ck-qr__box--empty"><p>Select an event to see its entrance QR.</p></div>

@@ -150,13 +150,14 @@ class RegistrationService
     }
 
     /**
-     * Next code for this event's name. registration_code is unique across all events, so
-     * events that share a name share the sequence. Names with no Latin letters (e.g. Khmer)
-     * have no slug, so they use the event id.
+     * Next code for this event, short enough to read out and type: the name's initials plus the number
+     * ("Youth Climate Leadership Workshop 2027" → EYCLW27-001). registration_code is unique across all
+     * events, so events whose names give the same letters share the sequence. Names with no Latin
+     * letters (e.g. Khmer) have no initials, so they use the event id. Existing codes are never changed.
      */
     public function nextRegistrationCode(Event $event): string
     {
-        $base = preg_match('/[a-z0-9]/i', (string) $event->name) ? strtoupper(Str::slug($event->name)) : "EVENT-{$event->id}";
+        $base = $this->codePrefix($event);
         $last = (string) Registration::where('registration_code', 'like', "{$base}-%")->latest('id')->value('registration_code');
         $n = preg_match('/^'.preg_quote($base, '/').'-(\d+)$/', $last, $match) ? (int) $match[1] + 1 : 1;
         $code = fn () => $base.'-'.str_pad((string) $n, 3, '0', STR_PAD_LEFT);
@@ -165,6 +166,25 @@ class RegistrationService
         }
 
         return $code();
+    }
+
+    /**
+     * One word is kept whole ("Forum" → FORUM); several give their first letters, with a year shortened to
+     * two digits ("Climate Youth Forum 2025" → CYF25). At most 10 characters.
+     */
+    private function codePrefix(Event $event): string
+    {
+        $words = preg_match('/[a-z0-9]/i', (string) $event->name) ? array_values(array_filter(explode('-', Str::slug((string) $event->name)))) : [];
+        if ($words === []) return "EVENT-{$event->id}";
+        if (count($words) === 1) return substr(strtoupper($words[0]), 0, 10);
+
+        $prefix = implode('', array_map(fn (string $word) => match (true) {
+            (bool) preg_match('/^(19|20)\d\d$/', $word) => substr($word, 2),
+            ctype_digit($word) => $word,
+            default => $word[0],
+        }, $words));
+
+        return substr(strtoupper($prefix), 0, 10);
     }
 
     /**

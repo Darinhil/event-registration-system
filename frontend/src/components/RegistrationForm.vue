@@ -89,7 +89,9 @@ const onSubmit = async (values) => {
   try {
     const result = await store.register({ event_id: Number(eventId.value), form_data: buildSubmission(form.value.fields, values) })
     // Only now — after the server confirmed — move to the confirmation screen.
-    await router.push({ path: '/registration/success', query: { id: result.id, new: '1' } })
+    // Came from scanning the entrance QR without a registration: go back and check in straight away.
+    const checkInToken = typeof route.query.checkin === 'string' && /^[0-9a-f-]{36}$/i.test(route.query.checkin) ? route.query.checkin : ''
+    await router.push(checkInToken ? { path: '/check-in', query: { e: checkInToken } } : { path: '/registration/success', query: { id: result.id, new: '1' } })
   } catch (requestError) {
     const response = requestError.response
     const errors = response?.data?.errors || {}

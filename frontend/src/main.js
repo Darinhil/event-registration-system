@@ -30,6 +30,7 @@ import './assets/styles/attendance.css'
 import './assets/styles/checkin-desk.css'
 import './assets/styles/reports.css'
 import './assets/styles/sidebar.css'
+import './assets/styles/design-system.css'
 import './assets/styles/theme-dark.css'
 
 const app = createApp(App).use(createPinia()).use(router)

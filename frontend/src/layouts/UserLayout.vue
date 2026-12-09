@@ -11,6 +11,15 @@ const router = useRouter()
 const auth = useAuthStore()
 const settings = useSettingsStore()
 
+// The attendee notice from Settings can be hidden once read; a new or changed notice shows again.
+const NOTICE_HIDDEN_KEY = 'event_notice_hidden'
+const hiddenNotice = ref((() => { try { return localStorage.getItem(NOTICE_HIDDEN_KEY) || '' } catch { return '' } })())
+const noticeVisible = computed(() => Boolean(settings.registration_notice) && settings.registration_notice !== hiddenNotice.value)
+const hideNotice = () => {
+  hiddenNotice.value = settings.registration_notice
+  try { localStorage.setItem(NOTICE_HIDDEN_KEY, settings.registration_notice) } catch { /* storage blocked: hidden until the page reloads */ }
+}
+
 // The bar uses its own un-* classes: older global stylesheets style .topbar / .nav-link heavily.
 // No Check in link: attendees reach /check-in only by scanning the entrance QR at the venue.
 const links = computed(() => (auth.isAuthenticated ? [{ to: '/me', label: 'My information', icon: 'user' }] : []))
@@ -112,9 +121,13 @@ const logout = async () => {
     </header>
     <button v-if="mobileOpen" type="button" class="un-scrim" aria-label="Close menu" tabindex="-1" @click="mobileOpen = false"></button>
 
-    <div v-if="settings.maintenance_mode || settings.registration_notice" class="site-notices">
+    <div v-if="settings.maintenance_mode || noticeVisible" class="site-notices">
       <p v-if="settings.maintenance_mode" class="site-notice site-notice--warn" role="status"><AppIcon name="alert-circle" :size="18" /><span><strong>Scheduled maintenance.</strong> New registrations are paused for now. You can still view events and your existing registrations.</span></p>
-      <p v-if="settings.registration_notice" class="site-notice" role="note"><AppIcon name="info" :size="18" /><span>{{ settings.registration_notice }}</span></p>
+      <aside v-if="noticeVisible" class="ds-notice" role="note" aria-label="Notice">
+        <span class="ds-notice__icon"><AppIcon name="megaphone" :size="19" /></span>
+        <span class="ds-notice__body"><span class="ds-notice__label">ការជូនដំណឹង · Notice</span><span class="ds-notice__text">{{ settings.registration_notice }}</span></span>
+        <button type="button" class="ds-notice__close" aria-label="Hide this notice" title="Hide" @click="hideNotice"><AppIcon name="x" :size="17" /></button>
+      </aside>
     </div>
     <main id="main-content" tabindex="-1"><slot /></main>
   </div>
@@ -174,7 +187,8 @@ const logout = async () => {
 .un-mobile { display: none; }
 .un-scrim { display: none; }
 
-.site-notices { display: grid; gap: 8px; max-width: 1180px; margin: 8px auto 0; padding: 0 20px; }
+/* The notices stay on screen while scrolling, just under the bar (68px + its border), and below its menu. */
+.site-notices { position: sticky; top: 77px; z-index: 19; display: grid; gap: 8px; max-width: 1180px; margin: 8px auto 0; padding: 0 20px; }
 .site-notice { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 11px 14px; border: 1px solid #cfe6dd; border-radius: 10px; background: #f0faf6; color: #0b4d3c; font-size: .9rem; line-height: 1.5; white-space: pre-line; }
 .site-notice svg { flex: none; margin-top: 2px; }
 .site-notice--warn { border-color: #f1d8a8; background: #fffaf0; color: #6b4504; }
@@ -195,7 +209,7 @@ const logout = async () => {
   .un-mobile .un-menu__item { min-height: 48px; font-size: 1rem; }
   .un-mobile__auth { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 8px; }
   .un-scrim { position: fixed; inset: 0; z-index: 19; display: block; border: 0; background: rgba(17, 36, 59, .3); }
-  .site-notices { padding: 0 12px; }
+  .site-notices { top: 69px; padding: 0 12px; }
 }
 @media (max-width: 380px) {
   .un-inner { gap: 8px; padding: 0 12px; }

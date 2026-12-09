@@ -25,7 +25,7 @@
 
 /* KPIs */
 .rp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0; }
-.rp-kpi { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 132px; padding: 16px 18px; border: 1px solid #e3eaf0; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 6px 16px -10px rgba(15, 23, 42, .1); }
+.rp-kpi { display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 96px; padding: 16px 18px; border: 1px solid #e3eaf0; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 6px 16px -10px rgba(15, 23, 42, .1); }
 .rp-kpi dt { display: flex; align-items: center; gap: 10px; color: #5f7286; font-size: .9rem; font-weight: 650; }
 .rp-kpi__icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #eef2f6; color: #33475c; }
 .rp-kpi dd { margin: 2px 0 0; color: #0f1c2e; font-size: 2rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
@@ -121,11 +121,13 @@
   .rp-page .rp-table td { padding: 0; border: 0; background: transparent !important; box-shadow: none !important; text-align: left !important; }
   .rp-page .rp-table td[data-label]::before { display: block; margin-bottom: 2px; color: #6f8295; font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; content: attr(data-label); }
   .rp-num .rp-sub { justify-content: flex-start; }
-  .rp-cell-event, .rp-cell-rate, .rp-cell-action, .rp-table td[data-label="Date"], .rp-table td[data-label="Status"] { grid-column: 1 / -1; min-width: 0; }
+  /* Status, Registered and Check-ins share one row under the name. */
+  .rp-cell-event, .rp-cell-rate, .rp-cell-action, .rp-table td[data-label="Date"] { grid-column: 1 / -1; min-width: 0; }
   .rp-cell-action .rp-btn { width: 100%; min-height: 44px; padding: 0 12px; }
   .rp-cell-action .rp-btn__label { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
   .rp-date { white-space: normal; }
-  .rp-table-wrap { border-top: 0; }
+  /* Cards follow the page's own scrolling instead of a box that scrolls inside it. */
+  .rp-table-wrap { max-height: none; overflow: visible; border-top: 0; }
 }
 
 @media (max-width: 1100px) {
@@ -144,8 +146,11 @@
   .rp-select { flex: 1 1 calc(50% - 8px); height: 44px; }
   .rp-page .rp-select select { width: 100%; }
 }
+/* Phones keep two cards per row: each is just a title and a number. */
 @media (max-width: 420px) {
-  .rp-kpis { grid-template-columns: minmax(0, 1fr); }
+  .rp-kpi { padding: 12px; }
+  .rp-kpi dt { gap: 8px; font-size: .82rem; }
+  .rp-kpi dd { font-size: 1.45rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rp-skeleton { animation: none; }

@@ -1,6 +1,8 @@
 /* Shared responsive layer. Page styles remain responsible for their visual identity;
    this file only constrains layout, sizing, and overflow at viewport boundaries. */
-html, body, #app { max-width: 100%; min-width: 320px; overflow-x: hidden; }
+/* clip, not hidden: hidden turns #app into its own scroll box, which stops the top bars and notices from staying
+   on screen (position: sticky). "hidden" stays as the fallback for browsers without clip. */
+html, body, #app { max-width: 100%; min-width: 320px; overflow-x: hidden; overflow-x: clip; }
 img, svg, video, canvas { max-width: 100%; }
 button, input, select, textarea { max-width: 100%; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }

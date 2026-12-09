@@ -37,6 +37,9 @@ defineProps({
     <template v-else-if="name === 'info'">
       <circle cx="12" cy="12" r="9" /><path d="M12 10.8v5M12 7.5h.01" />
     </template>
+    <template v-else-if="name === 'megaphone'">
+      <path d="M4 10.2v3.6a1 1 0 0 0 1 1h2.6L16 18.5V5.5L7.6 9.2H5a1 1 0 0 0-1 1Z" /><path d="m7.8 14.9 1.1 4a1.4 1.4 0 0 0 2.7-.7l-.8-2.6" /><path d="M19 9.6a3.2 3.2 0 0 1 0 4.8" />
+    </template>
     <template v-else-if="name === 'arrow-left'">
       <path d="M19 12H5M11 6l-6 6 6 6" />
     </template>

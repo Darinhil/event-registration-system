@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import UserLayout from '../../layouts/UserLayout.vue'
 import QRScanner from '../../components/QRScanner.vue'
 import AppIcon from '../../components/AppIcon.vue'
@@ -10,16 +10,18 @@ import { useCheckInStore } from '../../stores/checkIn'
 import { parseQrPayload } from '../../utils/qr'
 
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
 const store = useCheckInStore()
 const registration = ref(null)
-const photoConsent = ref(null)
 // Checking in needs the entrance token from the QR poster at the venue; it is sent with the check-in.
 const entranceToken = ref('')
 const isEntranceToken = (value) => typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value)
 // Opened from a venue QR link: go straight to the lookup instead of flashing the scanner first.
 const resolving = ref(isEntranceToken(route.query.e))
 const lookupError = ref('')
+// Scanned an event this account hasn't registered for: offer to register for it, or to switch account.
+const unregisteredEvent = ref(null)
 const cameraError = ref('')
 const cameraReady = ref(false)
 const cameraKey = ref(0)
@@ -54,18 +56,21 @@ const entranceFromScan = (value) => {
 }
 
 const focusResult = async () => { await nextTick(); resultHeading.value?.focus() }
+// Scanning the entrance QR checks people in straight away: nothing to tap. No media consent is asked here, so the
+// answer stored with the registration is left as it is.
 const resolveRegistration = async (token) => {
   entranceToken.value = token
   lookupError.value = ''
+  unregisteredEvent.value = null
   resolving.value = true
   registration.value = null
-  photoConsent.value = null
   store.reset()
   try {
     await store.preview({ entrance_token: token })
     registration.value = store.registration
   } catch (error) {
     const status = error.response?.status
+    if (status === 404) unregisteredEvent.value = error.response.data?.event || null
     lookupError.value = !error.response ? 'We couldn’t reach the server. Check your connection and try again.'
       // The server says whether someone with this account's phone or email registered from another account.
       : status === 404 ? (error.response.data?.message?.startsWith('You’re not registered') ? error.response.data.message : 'You’re not registered for this event.')
@@ -75,6 +80,7 @@ const resolveRegistration = async (token) => {
     resolving.value = false
     focusResult()
   }
+  if (registration.value && !registration.value.checked_in_at) await confirm()
 }
 
 /** Deep link from the entrance QR, opened by the phone's camera app: /check-in?e=<token>. */
@@ -92,22 +98,24 @@ const onCameraError = (message) => { cameraError.value = message; cameraReady.va
 const retryCamera = () => { cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
 
 const confirm = async () => {
-  if (!registration.value || photoConsent.value === null || store.loading) return
+  if (!registration.value || store.loading) return
   try {
-    await store.submit(registration.value.qr_token, entranceToken.value, photoConsent.value)
+    await store.submit(registration.value.qr_token, entranceToken.value, null)
     focusResult()
     auth.fetchMe().catch(() => {}) // drop this event from "Your upcoming events"
   } catch { /* the message is shown on the card */ }
 }
-const chooseConsent = async (value) => {
-  photoConsent.value = value
-  await focusResult()
+// Signed in with the wrong account: sign out and come straight back to this check-in after signing in.
+const switchAccount = async () => {
+  const back = route.fullPath
+  await auth.logout()
+  router.replace({ path: '/login', query: { redirect: back } })
 }
-const reset = () => { registration.value = null; photoConsent.value = null; lookupError.value = ''; entranceToken.value = ''; store.reset(); cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
+const reset = () => { registration.value = null; lookupError.value = ''; unregisteredEvent.value = null; entranceToken.value = ''; store.reset(); cameraError.value = ''; cameraReady.value = false; cameraKey.value += 1 }
+// Checking in is just this: scan the entrance QR and you are checked in.
 const steps = [
-  { icon: 'pin', title: 'Find the check-in QR', text: 'It’s on the poster or screen at the venue entrance.' },
-  { icon: 'scan', title: 'Scan it', text: 'Use your phone’s camera app, or the scanner on this page.' },
-  { icon: 'check-circle', title: 'Confirm', text: 'Check your details, then tap “Check me in”.' },
+  { icon: 'scan', title: 'ស្កេនកូដ QR នៅច្រកចូល / Scan the QR at the entrance', km: 'ប្រើកាមេរ៉ាទូរស័ព្ទរបស់អ្នក។', text: 'Use your phone’s camera.' },
+  { icon: 'check-circle', title: 'រួចរាល់ — បានចុះវត្តមាន / You’re checked in', km: 'ភ្លាមៗ មិនចាំបាច់ចុចអ្វីទៀតទេ។', text: 'Straight away — nothing else to tap.' },
 ]
 </script>
 
@@ -150,24 +158,17 @@ const steps = [
           <section v-else-if="lookupError" class="ci-card ci-state" role="alert">
             <span class="ci-icon is-warning"><AppIcon name="alert-circle" :size="26" /></span>
             <h2 ref="resultHeading" tabindex="-1">{{ lookupError.startsWith('You’re not registered') ? 'No registration found' : 'We couldn’t check you in' }}</h2>
-            <p>{{ lookupError }}</p>
+            <p v-if="unregisteredEvent && lookupError === 'You’re not registered for this event.'">You’re not registered for <strong>{{ unregisteredEvent.name }}</strong> on this account.<template v-if="unregisteredEvent.can_register"> Register now — you’ll be checked in as soon as you finish.</template></p>
+            <p v-else>{{ lookupError }}</p>
+            <p v-if="unregisteredEvent && auth.user" class="ci-account">
+              <AppIcon name="user" :size="15" />Signed in as <strong>{{ auth.user.name }}</strong><span v-if="auth.user.email || auth.user.phone"> · {{ auth.user.email || auth.user.phone }}</span>
+              <button type="button" class="ci-link" @click="switchAccount">Use another account</button>
+            </p>
             <div class="ci-actions">
               <button type="button" class="ci-btn ci-btn--ghost" @click="reset"><AppIcon name="scan" :size="16" />Scan again</button>
-              <RouterLink v-if="lookupError.startsWith('You’re not registered')" class="ci-btn ci-btn--primary" to="/">Browse events</RouterLink>
+              <RouterLink v-if="unregisteredEvent?.can_register && lookupError === 'You’re not registered for this event.'" class="ci-btn ci-btn--primary" :to="{ path: `/events/${unregisteredEvent.id}/register`, query: { checkin: entranceToken } }"><AppIcon name="pen" :size="16" />Register for this event</RouterLink>
+              <RouterLink v-else-if="lookupError.startsWith('You’re not registered')" class="ci-btn ci-btn--primary" to="/">Browse events</RouterLink>
               <button v-else-if="entranceToken" type="button" class="ci-btn ci-btn--primary" @click="resolveRegistration(entranceToken)"><AppIcon name="refresh" :size="16" />Try again</button>
-            </div>
-          </section>
-
-          <!-- Consent is collected before the registration details are revealed. -->
-          <section v-else-if="registration && !justCheckedIn && !alreadyIn && photoConsent === null" class="ci-card ci-consent" aria-labelledby="ci-consent-title">
-            <p class="ci-eyebrow">Please choose before continuing</p>
-            <h2 id="ci-consent-title" ref="resultHeading" tabindex="-1">Media consent</h2>
-            <p class="ci-consent__text" lang="km">ខ្ញុំយល់ព្រមឲ្យអ្នករៀបចំប្រើប្រាស់រូបថត វីដេអូរ សំឡេង និងសារនានារបស់ខ្ញុំសម្រាប់ប្រើប្រាស់ក្នុងរបាយការណ៍ និងការផ្សព្វផ្សាយជាសាធារណៈបាន</p>
-            <p class="ci-consent__text">I agree for the event host to use my photos, video, voice and message for communication purpose.</p>
-            <p class="ci-consent__note">Your choice will not affect your ability to check in.</p>
-            <div class="ci-consent__actions">
-              <button type="button" class="ci-btn ci-btn--primary" @click="chooseConsent(true)">Yes</button>
-              <button type="button" class="ci-btn ci-btn--ghost" @click="chooseConsent(false)">No</button>
             </div>
           </section>
 
@@ -182,7 +183,13 @@ const steps = [
             </div>
           </section>
 
-          <!-- 2. Confirm -->
+          <!-- Checking in (straight after the scan, or the media answer) -->
+          <section v-else-if="store.loading" class="ci-card ci-state" aria-busy="true">
+            <span class="ci-icon"><AppIcon name="refresh" :size="26" class="ci-spin" /></span>
+            <h2 ref="resultHeading" tabindex="-1">Checking you in…</h2>
+          </section>
+
+          <!-- 2. Only if checking in didn't work: the reason, and a button to try again -->
           <section v-else class="ci-card ci-confirm" aria-labelledby="ci-confirm-title">
             <p class="ci-eyebrow">Registration found</p>
             <h2 id="ci-confirm-title" ref="resultHeading" tabindex="-1">{{ registration.event_name }}</h2>
@@ -202,7 +209,7 @@ const steps = [
             </details>
             <p v-if="store.error" class="ci-alert" role="alert"><AppIcon name="alert-circle" :size="18" />{{ store.error }}</p>
             <button type="button" class="ci-btn ci-btn--primary ci-btn--lg" :disabled="store.loading" :aria-busy="store.loading" @click="confirm">
-              <AppIcon :name="store.loading ? 'refresh' : 'check'" :size="18" :class="{ 'ci-spin': store.loading }" />{{ store.loading ? 'Checking you in…' : 'Check me in' }}
+              <AppIcon :name="store.loading ? 'refresh' : 'check'" :size="18" :class="{ 'ci-spin': store.loading }" />{{ store.loading ? 'Checking you in…' : 'Try again' }}
             </button>
             <button type="button" class="ci-btn ci-btn--text" @click="reset">This isn’t my event — scan again</button>
           </section>
@@ -211,9 +218,9 @@ const steps = [
         <!-- Help and a fallback list -->
         <aside class="ci-side">
           <section class="ci-card ci-how" aria-labelledby="ci-how-title">
-            <h2 id="ci-how-title" class="ci-card__title">How it works</h2>
+            <h2 id="ci-how-title" class="ci-card__title">របៀបចុះវត្តមាន / How it works</h2>
             <ol>
-              <li v-for="(step, index) in steps" :key="step.title"><span class="ci-how__icon"><AppIcon :name="step.icon" :size="18" /></span><span><strong>{{ index + 1 }}. {{ step.title }}</strong><small>{{ step.text }}</small></span></li>
+              <li v-for="(step, index) in steps" :key="step.title"><span class="ci-how__icon"><AppIcon :name="step.icon" :size="18" /></span><span><strong>{{ index + 1 }}. {{ step.title }}</strong><small lang="km">{{ step.km }}</small><small class="ci-how__en">{{ step.text }}</small></span></li>
             </ol>
           </section>
           <section v-if="myEvents.length" class="ci-card ci-events" aria-labelledby="ci-events-title">
@@ -278,16 +285,14 @@ const steps = [
 .ci-done p strong { color: var(--ci-ink); }
 .ci-done__time { display: inline-flex !important; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 99px; background: var(--ci-brand-soft); color: var(--ci-brand-dark) !important; font-weight: 600; font-size: .88rem; }
 .ci-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
+/* Which account is signed in, so a scan with the wrong account is easy to fix. */
+.ci-state .ci-account { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 6px; margin-top: 4px; padding: 8px 12px; border-radius: 10px; background: var(--ci-soft); color: var(--ci-text); font-size: .88rem; }
+.ci-account strong { color: var(--ci-ink); }
+.ci-link { margin: 0; padding: 0; border: 0; background: none; color: var(--ci-brand-dark); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 /* Confirm */
 .ci-confirm { display: grid; gap: 14px; padding: 24px; }
 .ci-confirm h2 { margin: 0; font-size: 1.4rem; font-weight: 700; outline: 0; }
-.ci-consent { display: grid; gap: 12px; padding: 24px; }
-.ci-consent h2 { margin: 0; font-size: 1.4rem; font-weight: 700; outline: 0; }
-.ci-consent__text { margin: 0; color: var(--ci-text); font-size: .96rem; line-height: 1.65; overflow-wrap: anywhere; }
-.ci-consent__note { margin: 0; color: var(--ci-muted); font-size: .88rem; }
-.ci-consent__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 4px; }
-.ci-consent__actions .ci-btn { min-height: 50px; font-size: 1rem; }
 .ci-facts { display: grid; gap: 4px; margin: -6px 0 0; padding: 0; list-style: none; color: var(--ci-muted); font-size: .92rem; }
 .ci-facts li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .ci-facts li > svg { flex: none; margin-top: 2px; }
@@ -311,7 +316,9 @@ const steps = [
 .ci-how li { display: flex; gap: 12px; }
 .ci-how li > span:last-child { display: grid; }
 .ci-how strong { color: var(--ci-ink); font-size: .92rem; }
-.ci-how small { color: var(--ci-muted); font-size: .84rem; }
+.ci-how small { color: var(--ci-text); font-size: .84rem; }
+.ci-how small[lang="km"] { line-height: 1.65; }
+.ci-how small.ci-how__en { color: var(--ci-muted); font-size: .8rem; }
 .ci-how__icon { display: grid; width: 36px; height: 36px; flex: none; place-items: center; border-radius: 10px; background: var(--ci-brand-soft); color: var(--ci-brand); }
 .ci-events { padding: 20px; }
 .ci-events ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }

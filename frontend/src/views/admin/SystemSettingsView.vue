@@ -173,7 +173,10 @@ onBeforeUnmount(() => { clearTimeout(toastTimer); window.removeEventListener('be
             </div>
             <div class="st-preview" aria-hidden="true">
               <span class="st-preview-label">What attendees see</span>
-              <p v-if="previewNotice" class="st-notice-preview"><AppIcon name="info" :size="18" /><span>{{ previewNotice }}</span></p>
+              <aside v-if="previewNotice" class="ds-notice" aria-label="Preview of the notice">
+                <span class="ds-notice__icon"><AppIcon name="megaphone" :size="19" /></span>
+                <span class="ds-notice__body"><span class="ds-notice__label">ការជូនដំណឹង · Notice</span><span class="ds-notice__text">{{ previewNotice }}</span></span>
+              </aside>
               <p v-else class="st-preview-empty">No notice is shown.</p>
             </div>
           </div>
@@ -306,8 +309,6 @@ onBeforeUnmount(() => { clearTimeout(toastTimer); window.removeEventListener('be
 .st-tab { display: flex; max-width: 320px; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--st-line); border-bottom: 0; border-radius: 9px 9px 0 0; background: #fff; box-shadow: 0 2px 0 #fff, 0 -1px 4px rgba(15, 28, 46, .04); }
 .st-tab-dot { flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--st-green); }
 .st-tab-title { overflow: hidden; color: var(--st-ink); font-size: .82rem; text-overflow: ellipsis; white-space: nowrap; }
-.st-notice-preview { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 11px 14px; border: 1px solid #cfe6dd; border-radius: 10px; background: #f0faf6; color: #0b4d3c; font-size: .88rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
-.st-notice-preview svg { flex: none; margin-top: 2px; }
 .st-preview-empty { margin: 0; color: var(--st-muted); font-size: .86rem; font-style: italic; }
 
 /* Switch */
