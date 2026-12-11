@@ -5,6 +5,7 @@ import AdminLayout from '../../layouts/AdminLayout.vue'
 import { useAuthStore } from '../../stores/auth'
 import PersonnelDashboard from '../../components/personnel/PersonnelDashboard.vue'
 import PersonnelProfileForm from '../../components/personnel/PersonnelProfileForm.vue'
+import PersonnelProfileSummary from '../../components/personnel/PersonnelProfileSummary.vue'
 import ComplianceCenter from '../../components/personnel/ComplianceCenter.vue'
 import CompliancePolicyManagement from '../../components/personnel/CompliancePolicyManagement.vue'
 import TrainingManagement from '../../components/personnel/TrainingManagement.vue'
@@ -30,7 +31,8 @@ const route = useRoute()
 const auth = useAuthStore()
 // Group headings in the sidebar open their first page.
 const sections = {
-  'my-profile': PersonnelProfileForm,
+  'my-profile': PersonnelProfileSummary,
+  'update-profile': PersonnelProfileForm,
   compliances: ComplianceCenter,
   'contract-history': ContractHistory,
   training: TrainingCenter,
@@ -62,7 +64,7 @@ const page = computed(() => {
 <template>
   <AdminLayout>
     <div class="profile-workspace" :class="{ 'is-profile-form': page === PersonnelProfileForm, 'is-wide': page === TimeManagement || page === OtherRequests || page === ProcurementManagement || page === AssetManagement }">
-      <component :is="page" />
+      <component :is="page" v-bind="page === PersonnelProfileForm ? { isUpdateProfile: route.query.section === 'update-profile' } : {}" />
     </div>
   </AdminLayout>
 </template>

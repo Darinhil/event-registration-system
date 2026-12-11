@@ -23,6 +23,7 @@ const PERSONNEL_PATH = '/admin/personnel-profile'
 const isPersonnelSection = computed(() => route.path === PERSONNEL_PATH)
 const personnelItems = [
   { id: 'my-profile', label: 'My Profile', hint: '5 steps', icon: 'user' },
+  { id: 'update-profile', label: 'Update Profile', icon: 'pen' },
   { id: 'compliances', label: 'Compliances', icon: 'shield-check' },
   { id: 'contract-history', label: 'Contract History', icon: 'file-text' },
   { id: 'training', label: 'Staff Online Training', icon: 'graduation' },
@@ -69,7 +70,7 @@ const isEventsActive = computed(() => underPath(route.path, '/admin/events') && 
 const isEventSection = computed(() => isEventsActive.value || eventItems.some((item) => underPath(route.path, item.to)))
 const isSectionActive = (id) => isPersonnelSection.value && route.query.section === id
 const isWorkspaceActive = computed(() => workspaceItems.some((item) => isSectionActive(item.id) || isChildActive(item)))
-const isPersonnelProfileActive = computed(() => isPersonnelSection.value && !isWorkspaceActive.value)
+const isPersonnelProfileActive = computed(() => isPersonnelSection.value && !isWorkspaceActive.value && route.query.section !== 'training')
 // Open the group that holds the current page; leave the others as the user left them.
 watch(() => route.fullPath, () => {
   mobileMenuOpen.value = false
@@ -123,13 +124,14 @@ const logout = async () => {
         <ul v-show="personnelPortalOpen" id="sb-portal" class="sb-list">
           <li class="sb-group" :class="{ 'is-open': personnelMenuOpen, 'has-active': isPersonnelProfileActive }">
             <div class="sb-row">
-              <RouterLink :to="PERSONNEL_PATH" class="sb-link" :class="{ 'is-active': isPersonnelProfileActive && !route.query.section, 'is-parent-active': isPersonnelProfileActive && !!route.query.section }" :aria-current="isPersonnelProfileActive && !route.query.section ? 'page' : undefined"><AppIcon class="sb-icon" name="user" :size="18" /><span class="sb-text">Personnel Profile</span></RouterLink>
+              <RouterLink :to="PERSONNEL_PATH" class="sb-link" :class="{ 'is-active': isPersonnelProfileActive && !route.query.section, 'is-parent-active': isPersonnelProfileActive && !!route.query.section }" :aria-current="isPersonnelProfileActive && !route.query.section ? 'page' : undefined"><AppIcon class="sb-icon" name="user" :size="18" /><span class="sb-text">Profile Management</span></RouterLink>
               <button type="button" class="sb-toggle" :aria-expanded="personnelMenuOpen" aria-controls="sb-personnel" :aria-label="`${personnelMenuOpen ? 'Collapse' : 'Expand'} personnel profile pages`" @click="personnelMenuOpen = !personnelMenuOpen"><AppIcon name="chevron-down" :size="16" /></button>
             </div>
             <ul v-show="personnelMenuOpen" id="sb-personnel" class="sb-sublist">
               <li v-for="item in personnelItems" :key="item.id"><RouterLink :to="{ path: PERSONNEL_PATH, query: { section: item.id } }" class="sb-sublink" :class="{ 'is-active': isSectionActive(item.id) }" :aria-current="isSectionActive(item.id) ? 'page' : undefined"><AppIcon class="sb-icon" :name="item.icon" :size="16" /><span class="sb-text">{{ item.label }}</span><small v-if="item.hint" class="sb-hint">{{ item.hint }}</small></RouterLink></li>
             </ul>
           </li>
+          <li><RouterLink :to="{ path: PERSONNEL_PATH, query: { section: 'training' } }" class="sb-link" :class="{ 'is-active': isSectionActive('training') }" :aria-current="isSectionActive('training') ? 'page' : undefined"><AppIcon class="sb-icon" name="graduation" :size="18" /><span class="sb-text">Staff Online Training</span></RouterLink></li>
           <template v-for="item in workspaceItems" :key="item.id">
             <li v-if="item.children" class="sb-group" :class="{ 'is-open': workspaceOpen[item.id], 'has-active': isChildActive(item) }">
               <div class="sb-row">
