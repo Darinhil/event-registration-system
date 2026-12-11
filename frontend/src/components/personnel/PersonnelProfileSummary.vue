@@ -309,7 +309,7 @@ onMounted(load)
           <section class="pm-card pm-declaration"><h2><AppIcon name="shield-check" :size="15" />Declaration</h2><p class="pm-declaration__text">{{ declarationText }}</p><dl class="pm-grid pm-grid--declaration"><div v-for="[name, value] in declarationRows" :key="name"><dt>{{ name }}</dt><dd>{{ label(value) }}</dd></div></dl></section>
         </div>
       </div>
-      <section class="pm-print-preview" aria-label="Printable profile preview"><h2>Profile preview</h2><dl><div v-for="[name, value] in printRows" :key="name"><dt>{{ name }}</dt><dd>{{ label(value) }}</dd></div></dl><h3>Declaration</h3><p>{{ declarationText }}</p></section>
+      <section class="pm-print-preview" aria-label="Printable profile information"><h2>Profile information</h2><dl><div v-for="[name, value] in printRows" :key="name"><dt>{{ name }}</dt><dd>{{ label(value) }}</dd></div></dl><h3>Declaration</h3><p>{{ declarationText }}</p></section>
     </template>
   </div>
 </template>
