@@ -182,12 +182,23 @@ class StaffRequestController extends Controller
             ],
             'dsa_claim' => [
                 'details' => ['required', 'array'],
+                'details.traveler_name' => ['required', 'string', 'max:150'],
+                'details.position' => ['required', 'string', 'max:150'],
+                'details.place_of_activity' => ['required', 'string', 'max:200'],
                 'details.purpose' => ['required', 'string', 'max:1000'],
-                'details.destination' => ['required', 'string', 'max:200'],
-                'details.start_date' => ['required', 'date_format:Y-m-d'],
-                'details.end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:details.start_date'],
-                'details.days' => ['required', 'numeric', 'gt:0'],
-                'details.rate' => ['required', 'numeric', 'min:0'],
+                'details.remarks' => ['nullable', 'string', 'max:1000'],
+                // The paper form's two tables; at least one row in either. Dates are written as on paper (DD-MMM-YY).
+                'details.dsa_rows' => ['required_without:details.transport_rows', 'array', 'max:31'],
+                'details.dsa_rows.*.date' => ['required', 'string', 'max:20'],
+                'details.dsa_rows.*.description' => ['required', 'string', 'max:300'],
+                'details.dsa_rows.*.rate' => ['required', 'numeric', 'min:0'],
+                'details.dsa_rows.*.deducted' => ['nullable', 'numeric', 'min:0', 'lte:details.dsa_rows.*.rate'],
+                'details.dsa_rows.*.remarks' => ['nullable', 'string', 'max:300'],
+                'details.transport_rows' => ['required_without:details.dsa_rows', 'array', 'max:31'],
+                'details.transport_rows.*.date' => ['required', 'string', 'max:20'],
+                'details.transport_rows.*.description' => ['required', 'string', 'max:300'],
+                'details.transport_rows.*.amount' => ['required', 'numeric', 'min:0'],
+                'details.transport_rows.*.remarks' => ['nullable', 'string', 'max:300'],
             ],
             'transportation_claim' => [
                 'details' => ['required', 'array'],
@@ -227,7 +238,7 @@ class StaffRequestController extends Controller
             'fuel' => $details['vehicle'].' · '.Carbon::create($details['year'], $details['month'], 1)->format('M Y').' · $'.$sum($details['records'], fn ($row) => (float) $row['cost']),
             'purchase' => $details['purpose'].' · $'.$sum($details['items'], fn ($row) => (float) $row['quantity'] * (float) $row['unit_cost']),
             'profile_change' => $details['field'].' → '.$details['value'],
-            'dsa_claim' => $details['destination'].' · '.$details['days'].' days · $'.number_format((float) ($details['days'] ?? 0) * (float) ($details['rate'] ?? 0), 2),
+            'dsa_claim' => $details['place_of_activity'].' · $'.number_format(array_sum(array_map(fn ($row) => (float) $row['rate'] - (float) ($row['deducted'] ?? 0), $details['dsa_rows'] ?? [])) + array_sum(array_map(fn ($row) => (float) $row['amount'], $details['transport_rows'] ?? [])), 2),
             'transportation_claim' => $details['destination'].' · '.number_format((float) $details['distance'], 1).' km · $'.$sum(['fuel_cost' => $details['fuel_cost'] ?? 0, 'tolls' => $details['tolls'] ?? 0, 'parking' => $details['parking'] ?? 0, 'other' => $details['other'] ?? 0], fn ($value) => (float) $value),
         };
     }

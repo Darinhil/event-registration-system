@@ -132,6 +132,8 @@ const load = async () => {
   try {
     const [{ data: profile }, { data: requests }] = await Promise.all([getPersonnelProfile(), getMyRequests()])
     if (profile.data.profile) Object.assign(form, profile.data.profile)
+    // Older profiles have no disability, or an empty list from an earlier save.
+    if (!form.disability || Array.isArray(form.disability)) form.disability = { type: '', notes: '' }
     apply(profile.data)
     finished.value = Boolean(profile.data.submitted_at)
     changeRequests.value = requests.data.filter((item) => item.type === 'profile_change' && item.status !== 'cancelled')

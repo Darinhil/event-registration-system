@@ -224,4 +224,45 @@ class StaffRequestTest extends TestCase
 
         $this->assertStringNotContainsString('SECRET', $this->getJson('/api/me')->assertOk()->getContent());
     }
+
+    public function test_disability_is_saved_as_type_and_notes(): void
+    {
+        Sanctum::actingAs($this->officer);
+
+        $this->putJson('/api/me/personnel-profile', ['profile' => ['disability' => ['type' => 'V', 'notes' => 'Large print']]])->assertOk();
+        $this->assertSame(['type' => 'V', 'notes' => 'Large print'], $this->officer->fresh()->personnel_profile['disability']);
+
+        $this->putJson('/api/me/personnel-profile', ['profile' => ['disability' => ['type' => 'Z']]])->assertJsonValidationErrors('profile.disability.type');
+    }
+
+    public function test_dsa_claim_stores_both_tables_and_sums_them(): void
+    {
+        Sanctum::actingAs($this->officer);
+        $claim = ['traveler_name' => 'Sokha', 'position' => 'Officer', 'place_of_activity' => 'Kampot', 'purpose' => 'Training',
+            'dsa_rows' => [['date' => '04-Jan-30', 'description' => 'Workshop', 'rate' => 39, 'deducted' => 9], ['date' => '05-Jan-30', 'description' => 'Workshop', 'rate' => 39]],
+            'transport_rows' => [['date' => '04-Jan-30', 'description' => 'Bus to Kampot', 'amount' => 12.5]]];
+
+        $response = $this->postJson('/api/me/requests', ['type' => 'dsa_claim', 'approver_id' => $this->manager->id, 'details' => $claim])
+            ->assertCreated()->assertJsonPath('data.summary', 'Kampot · $81.50');
+        $this->assertCount(2, $response->json('data.details.dsa_rows'));
+    }
+
+    public function test_dsa_claim_needs_a_row_and_a_deduction_within_the_rate(): void
+    {
+        Sanctum::actingAs($this->officer);
+        $claim = ['traveler_name' => 'Sokha', 'position' => 'Officer', 'place_of_activity' => 'Kampot', 'purpose' => 'Training'];
+
+        $this->postJson('/api/me/requests', ['type' => 'dsa_claim', 'approver_id' => $this->manager->id, 'details' => $claim])
+            ->assertJsonValidationErrors(['details.dsa_rows', 'details.transport_rows']);
+        $this->postJson('/api/me/requests', ['type' => 'dsa_claim', 'approver_id' => $this->manager->id, 'details' => [...$claim, 'dsa_rows' => [['date' => '04-Jan-30', 'description' => 'Workshop', 'rate' => 30, 'deducted' => 40]]]])
+            ->assertJsonValidationErrors('details.dsa_rows.0.deducted');
+    }
+
+    public function test_transportation_claim_is_saved(): void
+    {
+        Sanctum::actingAs($this->officer);
+
+        $this->postJson('/api/me/requests', ['type' => 'transportation_claim', 'approver_id' => $this->manager->id, 'details' => ['purpose' => 'Visit', 'destination' => 'Kampot', 'start_date' => '2030-01-04', 'end_date' => '2030-01-05', 'transport' => 'Car', 'distance' => 150, 'fuel_cost' => 20, 'tolls' => 2.5]])
+            ->assertCreated()->assertJsonPath('data.summary', 'Kampot · 150.0 km · $22.50');
+    }
 }

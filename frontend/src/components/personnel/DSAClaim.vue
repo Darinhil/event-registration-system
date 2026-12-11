@@ -1,35 +1,61 @@
 <script setup>
 import { computed, reactive } from 'vue'
 import AppIcon from '../AppIcon.vue'
-import DateInput from '../DateInput.vue'
 import RequestFormParts from './RequestFormParts.vue'
 import RequestSubmitted from './RequestSubmitted.vue'
 import { useStaffRequestForm } from '../../utils/staffRequestForm'
 import lleeLogo from '../../assets/LLEE_Cambodia_Inverse_L.png'
 
-const blank = () => ({ purpose: '', destination: '', start_date: '', end_date: '', days: '', rate: '' })
+const blankDsaRow = () => ({ date: '', description: '', rate: '', deducted: '', remarks: '' })
+const blankTransportRow = () => ({ date: '', description: '', amount: '', remarks: '' })
+const blank = () => ({
+  traveler_name: '', position: '', place_of_activity: '', purpose: '', remarks: '',
+  dsa_rows: Array.from({ length: 8 }, blankDsaRow),
+  transport_rows: Array.from({ length: 5 }, blankTransportRow),
+})
 const form = reactive(blank())
 const request = useStaffRequestForm('dsa_claim')
 const { approvers, approverId, attachment, saving, saved, formError, errors, formEl } = request
-const total = computed(() => (Number(form.days) || 0) * (Number(form.rate) || 0))
+
+const money = (value) => (value ? value.toFixed(2) : '-')
+const rowTotal = (row) => (Number(row.rate) || 0) - (Number(row.deducted) || 0)
+const dsaTotal = computed(() => form.dsa_rows.reduce((sum, row) => sum + rowTotal(row), 0))
+const transportTotal = computed(() => form.transport_rows.reduce((sum, row) => sum + (Number(row.amount) || 0), 0))
+const filledRows = (rows) => rows.filter((row) => Object.values(row).some((value) => String(value).trim() !== ''))
+// The server reports row problems per cell (dsa_rows.0.rate); show them under the tables.
+const rowsError = computed(() => errors.rows || Object.entries(errors).find(([key]) => /^(dsa|transport)_rows/.test(key))?.[1] || '')
+const badNumber = (value) => value !== '' && (!Number.isFinite(Number(value)) || Number(value) < 0)
 
 const validate = () => {
   const found = {}
-  if (!form.purpose.trim()) found.purpose = 'Describe the purpose of this claim.'
-  if (!form.destination.trim()) found.destination = 'Enter your destination.'
-  if (!form.start_date) found.start_date = 'Choose the start date.'
-  if (!form.end_date) found.end_date = 'Choose the end date.'
-  else if (form.start_date && form.end_date < form.start_date) found.end_date = 'The end date can’t be before the start date.'
-  if (!form.days) found.days = 'Enter the number of days.'
-  else if (Number(form.days) <= 0) found.days = 'Enter a valid number of days.'
-  if (!form.rate) found.rate = 'Enter the daily rate.'
-  else if (Number(form.rate) < 0) found.rate = 'Enter a valid rate.'
+  if (!form.traveler_name.trim()) found.traveler_name = 'Enter the traveler’s name.'
+  if (!form.position.trim()) found.position = 'Enter the traveler’s position.'
+  if (!form.place_of_activity.trim()) found.place_of_activity = 'Enter the place of activity.'
+  if (!form.purpose.trim()) found.purpose = 'Describe the purpose of the mission.'
+  const dsa = filledRows(form.dsa_rows)
+  const transport = filledRows(form.transport_rows)
+  if (!dsa.length && !transport.length) found.rows = 'Fill in at least one DSA or transportation row.'
+  else if (dsa.some((row) => !row.date.trim() || !row.description.trim() || row.rate === '') || transport.some((row) => !row.date.trim() || !row.description.trim() || row.amount === '')) found.rows = 'Each row you use needs a date, a description and an amount.'
+  else if (dsa.some((row) => badNumber(row.rate) || badNumber(row.deducted)) || transport.some((row) => badNumber(row.amount))) found.rows = 'Amounts must be numbers of 0 or more.'
+  else if (dsa.some((row) => rowTotal(row) < 0)) found.rows = 'A deducted amount can’t be more than the standard rate.'
   if (!approverId.value) found.approver_id = 'Choose who should approve this request.'
   Object.keys(errors).forEach((key) => delete errors[key])
   Object.assign(errors, found)
   return !Object.keys(found).length
 }
-const submit = () => { if (validate()) request.submit({ ...form, total: total.value }); else request.focusFirstError() }
+const submit = () => {
+  if (!validate()) return request.focusFirstError()
+  const trim = (row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value]))
+  request.submit({
+    traveler_name: form.traveler_name.trim(),
+    position: form.position.trim(),
+    place_of_activity: form.place_of_activity.trim(),
+    purpose: form.purpose.trim(),
+    remarks: form.remarks.trim(),
+    dsa_rows: filledRows(form.dsa_rows).map((row) => ({ ...trim(row), deducted: row.deducted === '' ? 0 : row.deducted })),
+    transport_rows: filledRows(form.transport_rows).map(trim),
+  })
+}
 const startAnother = () => { Object.assign(form, blank()); request.reset() }
 </script>
 
@@ -93,13 +119,13 @@ const startAnother = () => { Object.assign(form, blank()); request.reset() }
             <span>Remarks</span>
           </div>
 
-          <div v-for="n in 8" :key="n" class="detail-row">
-            <input type="text" :placeholder="n === 1 ? 'DD-MMM-YY' : ''" />
-            <input type="text" />
-            <input type="text" />
-            <input type="text" />
-            <input type="text" value="-" />
-            <input type="text" />
+          <div v-for="(row, index) in form.dsa_rows" :key="index" class="detail-row">
+            <input v-model="row.date" type="text" maxlength="20" :placeholder="index === 0 ? 'DD-MMM-YY' : ''" :aria-label="`DSA row ${index + 1} date`" />
+            <input v-model="row.description" type="text" maxlength="300" :aria-label="`DSA row ${index + 1} description`" />
+            <input v-model="row.rate" type="number" min="0" step="0.01" :aria-label="`DSA row ${index + 1} standard rate`" />
+            <input v-model="row.deducted" type="number" min="0" step="0.01" :aria-label="`DSA row ${index + 1} deducted amount`" />
+            <input :value="money(rowTotal(row))" type="text" readonly tabindex="-1" :aria-label="`DSA row ${index + 1} total`" />
+            <input v-model="row.remarks" type="text" maxlength="300" :aria-label="`DSA row ${index + 1} remarks`" />
           </div>
 
           <div class="detail-row detail-row--total">
@@ -107,7 +133,7 @@ const startAnother = () => { Object.assign(form, blank()); request.reset() }
             <div></div>
             <div></div>
             <div></div>
-            <input type="text" value="-" />
+            <input :value="money(dsaTotal)" type="text" readonly tabindex="-1" aria-label="DSA total" />
             <div></div>
           </div>
         </div>
@@ -122,24 +148,26 @@ const startAnother = () => { Object.assign(form, blank()); request.reset() }
             <span>Remarks</span>
           </div>
 
-          <div v-for="n in 5" :key="n" class="detail-row">
-            <input type="text" :placeholder="n === 1 ? 'DD-MMM-YY' : ''" />
-            <input type="text" />
-            <input type="text" value="-" />
-            <input type="text" />
+          <div v-for="(row, index) in form.transport_rows" :key="index" class="detail-row">
+            <input v-model="row.date" type="text" maxlength="20" :placeholder="index === 0 ? 'DD-MMM-YY' : ''" :aria-label="`Transportation row ${index + 1} date`" />
+            <input v-model="row.description" type="text" maxlength="300" :aria-label="`Transportation row ${index + 1} description`" />
+            <input v-model="row.amount" type="number" min="0" step="0.01" :aria-label="`Transportation row ${index + 1} amount`" />
+            <input v-model="row.remarks" type="text" maxlength="300" :aria-label="`Transportation row ${index + 1} remarks`" />
           </div>
 
           <div class="detail-row detail-row--total">
             <div class="detail-total-label">TOTAL</div>
             <div></div>
-            <input type="text" value="-" />
+            <input :value="money(transportTotal)" type="text" readonly tabindex="-1" aria-label="Transportation total" />
             <div></div>
           </div>
         </div>
 
+        <p v-if="rowsError" class="lv-error" role="alert"><AppIcon name="alert-circle" :size="14" />{{ rowsError }}</p>
+
         <div class="remarks-box">
-          <label>Remarks: DSA:</label>
-          <textarea rows="3" placeholder=""></textarea>
+          <label for="dsa-remarks">Remarks: DSA:</label>
+          <textarea id="dsa-remarks" v-model="form.remarks" rows="3" maxlength="1000"></textarea>
         </div>
 
         <div class="certified-box">

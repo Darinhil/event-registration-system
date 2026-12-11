@@ -50,7 +50,7 @@ const disabilityIcon = computed(() => disabilityType.value ? DISABILITY_TYPES[di
     </header>
 
     <div v-if="loading" class="dv-loading" role="status">
-      <AppIcon name="loader" :size="24" spin />
+      <AppIcon name="refresh" :size="24" />
       <span>Loading disability information…</span>
     </div>
 

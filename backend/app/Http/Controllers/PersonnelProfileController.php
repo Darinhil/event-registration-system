@@ -18,7 +18,7 @@ class PersonnelProfileController extends Controller
 {
     private const DOCUMENT_SLOTS = ['id', 'cv', 'certificate', 'bank'];
     private const REQUIRED_DOCUMENTS = ['id', 'cv'];
-    private const SECTIONS = ['education', 'experience', 'children', 'contacts', 'beneficiaries', 'disability'];
+    private const SECTIONS = ['education', 'experience', 'children', 'contacts', 'beneficiaries'];
 
     public function show(Request $request): JsonResponse
     {
