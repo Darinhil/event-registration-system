@@ -610,7 +610,6 @@ const reviewItems = computed(() => [
   ['Memberships', String(form.memberships.filter((row) => row.institution).length)],
   ['Emergency contacts', String(form.contacts.filter((row) => filled(row.name)).length)],
   ['Documents uploaded', `${uploadedCount.value} of ${documentSlots.length + extraDocumentSlots.value.length}`],
-  ['Disability', form.disability.type ? (() => { const types = { V: 'Difficulty seeing', H: 'Difficulty hearing', M: 'Difficulty moving', R: 'Difficulty remembering', S: 'Difficulty with self-care', X: 'Difficulty communicating', O: 'No disability' }; return types[form.disability.type] || form.disability.type })() : '—'],
 ])
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 const previewOpen = ref(false)
@@ -853,24 +852,6 @@ const printPreview = async () => {
             <p v-if="err('shares')" class="pp-field__error"><AppIcon name="alert-circle" :size="14" />{{ err('shares') }}</p>
           </section>
 
-          <section class="pp-section pp-section--card" aria-labelledby="pp-disability-heading">
-            <div class="pp-section__head"><span class="pp-section__icon"><AppIcon name="accessibility" :size="18" /></span><span class="pp-section__heading"><strong id="pp-disability-heading">Disability</strong><small>Disability status and support needs (optional)</small></span></div>
-            <div class="pp-grid">
-              <ProfileField label="Disability type" field-id="pp-disability-type" :error="err('disability.type')" :wide="true">
-                <select v-bind="bind('disability.type', 'pp-disability-type')" v-model="form.disability.type">
-                  <option value="">Select…</option>
-                  <option value="V">ពិការភាពមើលឃើញ / Difficulty seeing</option>
-                  <option value="H">ពិការភាពស្តាប់ / Difficulty hearing</option>
-                  <option value="M">ពិការភាពធ្វើចលនា / Difficulty moving</option>
-                  <option value="R">ពិការភាពចងចាំ / Difficulty remembering</option>
-                  <option value="S">ពិការភាពថែទាំខ្លួនឯង / Difficulty with self-care</option>
-                  <option value="X">ពិការភាពទំនាក់ទំនង / Difficulty communicating</option>
-                  <option value="O">គ្មានពិការភាព / No disability</option>
-                </select>
-              </ProfileField>
-              <ProfileField label="Notes" field-id="pp-disability-notes" :wide="true"><textarea v-bind="bind('disability.notes', 'pp-disability-notes')" v-model.trim="form.disability.notes" rows="3" placeholder="Any additional information about support needs or accommodations" maxlength="1000"></textarea></ProfileField>
-            </div>
-          </section>
         </template>
 
         <!-- 5. Declarations -->

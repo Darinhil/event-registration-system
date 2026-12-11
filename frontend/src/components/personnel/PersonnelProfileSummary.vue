@@ -1,10 +1,10 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import * as XLSX from 'xlsx'
 import AppIcon from '../AppIcon.vue'
 import { useAuthStore } from '../../stores/auth'
 import { getPersonnelProfile } from '../../services/staffRequestService'
+import { createStyledXlsx } from '../../utils/styledXlsx'
 
 const auth = useAuthStore()
 const loading = ref(true)
@@ -50,6 +50,19 @@ const contactRows = computed(() => [
   ['Primary email', contactValue('email', 'Primary', profile.value.email || auth.user?.email)], ['Alternate email', contactValue('email', 'Alternate', profile.value.altEmail)],
   ['Current address', currentAddress.value],
 ])
+const familyList = (items, formatter) => items?.length ? items.map((item, index) => `${index + 1}. ${formatter(item)}`).join('\n') : '—'
+const familyRows = computed(() => [
+  ['Family situation', [profile.value.maritalStatus, profile.value.spouse ? `Spouse: ${profile.value.spouse}` : ''].filter(Boolean).join(' · ')],
+  ['Children under 18', familyList(profile.value.children, (child) => [child.name, child.dob, child.sex].filter(Boolean).join(' · '))],
+  ['Emergency contacts', familyList(profile.value.contacts, (contact) => [contact.name, contact.relationship, contact.phone, contact.email, contact.address].filter(Boolean).join(' · '))],
+  ['Beneficiaries', familyList(profile.value.beneficiaries, (person) => [person.name, person.relationship, person.phone, person.share !== null && person.share !== undefined ? `${person.share}% share` : '', person.id_number, person.dob, person.address].filter(Boolean).join(' · '))],
+])
+const familySummaryRows = computed(() => [
+  familyRows.value[0],
+  ['Children under 18', (profile.value.children || []).length],
+  ['Emergency contacts', (profile.value.contacts || []).length],
+  ['Beneficiaries', (profile.value.beneficiaries || []).length],
+])
 const declarationText = 'I confirm that all details and documents submitted in this Personnel Profile are complete, true, and correct to the best of my knowledge. I understand that any false, misleading, or suppressed information may result in immediate disciplinary action or termination of employment in accordance with the organization policy. I undertake to inform administration and HR team immediately of any changes to this information.'
 const signedDate = computed(() => {
   const date = response.value?.submitted_at
@@ -63,6 +76,7 @@ const declarationRows = computed(() => [
 const printRows = computed(() => [
   ...basicRows.value,
   ...contactRows.value,
+  ...familyRows.value,
   ...qualifiedRows.value.slice(0, -1),
   ['Emergency contacts', (profile.value.contacts || []).length],
   qualifiedRows.value.at(-1),
@@ -78,31 +92,66 @@ const wrapForCell = (value, limit = 84) => {
   if (line) lines.push(line)
   return lines.join('\n')
 }
+const rowsFromRecords = (items, fields) => items?.length
+  ? items.map((item, index) => [`Record ${index + 1}`, fields.map(([name, key]) => item[key] !== null && item[key] !== undefined && item[key] !== '' ? `${name}: ${item[key]}` : '').filter(Boolean).join(' · ') || '—'])
+  : [['Records', 'No information recorded']]
+const exportContactRows = computed(() => [
+  ...contactRows.value,
+  ...rowsFromRecords(profile.value.contactDetails, [['Phone', 'phone'], ['Phone type', 'phoneType'], ['Email', 'email'], ['Email type', 'emailType']]),
+  ...rowsFromRecords(profile.value.addresses, [['Type', 'type'], ['House number', 'houseNumber'], ['Street number', 'streetNumber'], ['Village', 'village'], ['Commune', 'commune'], ['District', 'district'], ['Province', 'province'], ['Postal code', 'postalCode']]),
+])
+const documentDetailRows = computed(() => {
+  const details = [...(profile.value.documentDetails || []), ...(profile.value.extraDocuments || [])]
+  const keys = [...new Set([...details.map((item) => item.key).filter(Boolean), ...Object.keys(documents.value)])]
+  return keys.length ? keys.map((key, index) => {
+    const metadata = details.find((item) => item.key === key) || {}
+    const file = documents.value[key] || {}
+    return [`Document ${index + 1}`, [['Key', key], ['Title', metadata.title || file.title], ['File', file.name], ['Description', metadata.description || file.description], ['Remark', metadata.remark || file.remark], ['Uploaded', file.uploaded_at], ['File size (bytes)', file.size]].filter(([, value]) => value !== null && value !== undefined && value !== '').map(([name, value]) => `${name}: ${value}`).join(' · ') || 'No file uploaded']
+  }) : [['Documents', 'No documents recorded']]
+})
 const downloadExcel = () => {
   downloadMenuOpen.value = false
-  const workbook = XLSX.utils.book_new()
+  const sheets = []
+  const sectionRows = (title, rows) => [[`__SECTION__:${title}`, ''], ...rows]
   const addSheet = (name, title, rows) => {
-    const sheet = XLSX.utils.aoa_to_sheet([[title], ['Full Name', fullName.value], ['Staff ID', staffId.value], [], ['Field', 'Information'], ...rows.map(([key, value]) => [key, label(value)])])
-    sheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 1 } }]
-    sheet['!cols'] = [{ wch: 32 }, { wch: name === 'Declaration' ? 90 : 58 }]
-    sheet['!rows'] = [{ hpt: 26 }, { hpt: 20 }, { hpt: 20 }, { hpt: 8 }, { hpt: 22 }]
-    sheet['!autofilter'] = { ref: `A5:B${5 + rows.length}` }
-    if (name === 'Declaration') sheet['!rows'][8] = { hpt: 78 }
-    XLSX.utils.book_append_sheet(workbook, sheet, name)
+    const formattedRows = rows.map(([key, value]) => String(key).startsWith('__SECTION__:') ? [key, ''] : [key, wrapForCell(label(value), 72)])
+    sheets.push({ name, title, rows: formattedRows })
   }
-  addSheet('Basic Information', 'MY PROFILE · BASIC INFORMATION', [['Full Name', fullName.value], ['Staff ID', staffId.value], ...basicRows.value.filter(([key]) => !['Full Name', 'Staff ID'].includes(key))])
-  addSheet('Contact and Address', 'MY PROFILE · CONTACT AND ADDRESS', contactRows.value)
-  addSheet('Qualifications', 'MY PROFILE · QUALIFICATIONS AND DOCUMENTS', [...qualifiedRows.value.slice(0, -1), ['Emergency contacts', (profile.value.contacts || []).length], qualifiedRows.value.at(-1)])
-  addSheet('Declaration', 'MY PROFILE · DECLARATION', [...declarationRows.value, ['Declaration text', wrapForCell(declarationText)]])
-  workbook.Props = { Title: 'Staff Personnel Profile', Subject: fullName.value, Author: 'Personnel Portal' }
-  XLSX.writeFile(workbook, `my-profile-${new Date().toISOString().slice(0, 10)}.xlsx`)
+  const basicRecordRows = rowsFromRecords(profile.value.basicRecords, [['Staff ID', 'staffId'], ['First name', 'firstName'], ['Surname', 'surname'], ['Name in Khmer', 'khmerName'], ['Gender', 'gender'], ['Date of birth', 'dob'], ['Place of birth', 'birthPlace'], ['Citizenship', 'citizenship'], ['ID / Passport number', 'idNumber']])
+  addSheet('Profile Overview', 'MY PROFILE · PROFILE OVERVIEW', [
+    ...sectionRows('Basic Information', [['Full Name', fullName.value], ['Staff ID', staffId.value], ...basicRows.value.filter(([key]) => !['Full Name', 'Staff ID'].includes(key)), ...basicRecordRows]),
+    ...sectionRows('Contact and Address', exportContactRows.value),
+    ...sectionRows('Profile Summary', [...qualifiedRows.value.slice(0, -1), ['Emergency contacts', (profile.value.contacts || []).length], qualifiedRows.value.at(-1)]),
+    ...sectionRows('Notes', [['Notes to the organization', profile.value.notes]]),
+    ...sectionRows('Declaration', [...declarationRows.value, ['Declaration text', wrapForCell(declarationText)]]),
+  ])
+  addSheet('Family Information', 'MY PROFILE · FAMILY INFORMATION', familyRows.value)
+  addSheet('Professional Records', 'MY PROFILE · PROFESSIONAL RECORDS', [
+    ...sectionRows('Education History', rowsFromRecords(profile.value.education, [['Start date', 'start_date'], ['End date', 'end_date'], ['Institution', 'institution'], ['Degree', 'degree'], ['Major', 'major'], ['Year', 'year']])),
+    ...sectionRows('Training Courses', rowsFromRecords(profile.value.trainingCourses, [['Course', 'course_title'], ['Provider', 'provider'], ['Start date', 'start_date'], ['End date', 'end_date']])),
+    ...sectionRows('Expertise', (profile.value.expertise || []).length ? profile.value.expertise.map((value, index) => [`Record ${index + 1}`, typeof value === 'string' ? value : value.value]) : [['Records', 'No information recorded']]),
+    ...sectionRows('Employment History', rowsFromRecords(profile.value.experience, [['From', 'from'], ['To', 'to'], ['Position', 'position'], ['Organization', 'organisation'], ['Project', 'project_title'], ['Job description', 'job_description']])),
+    ...sectionRows('Language Proficiency', [['Mother tongue', motherTongue.value], ...rowsFromRecords(profile.value.languages, [['Language', 'language'], ['Reading', 'reading'], ['Writing', 'writing'], ['Speaking', 'speaking'], ['Understanding', 'understanding']])]),
+    ...sectionRows('Geographic Experience', rowsFromRecords(profile.value.geographicExperience, [['Country', 'country'], ['Province or region', 'province']])),
+    ...sectionRows('Memberships', rowsFromRecords(profile.value.memberships, [['Start date', 'start_date'], ['End date', 'end_date'], ['Institution', 'institution'], ['Role', 'role'], ['Description', 'description']])),
+  ])
+  addSheet('Supporting Documents', 'MY PROFILE · SUPPORTING DOCUMENTS', documentDetailRows.value)
+  const blob = createStyledXlsx(sheets, { fullName: fullName.value, staffId: staffId.value })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `my-profile-${new Date().toISOString().slice(0, 10)}.xlsx`
+  anchor.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 const printProfile = () => window.print()
 const downloadPdf = () => {
   downloadMenuOpen.value = false
+  const pdfPageWidth = 595.28
+  const pdfPageHeight = 841.89
   const canvas = document.createElement('canvas')
-  canvas.width = 1190
-  canvas.height = 1684
+  canvas.width = Math.round(pdfPageWidth * 2)
+  canvas.height = Math.round(pdfPageHeight * 2)
   const context = canvas.getContext('2d')
   if (!context) return
   context.scale(2, 2)
@@ -123,118 +172,66 @@ const downloadPdf = () => {
   }
   context.fillStyle = '#172b4d'
   context.font = '700 20px Arial, "Noto Sans Khmer", sans-serif'
-  context.fillText('My Profile', left, 42)
+  context.fillText('My Profile', left, 38)
   context.fillStyle = '#70819d'
   context.font = '10px Arial, "Noto Sans Khmer", sans-serif'
-  context.fillText('Staff profile, personal records, and document summary', left, 59)
-  context.fillStyle = '#f4f7fb'
-  context.fillRect(left, 72, width, 58)
-  context.fillStyle = '#2864ec'
-  context.fillRect(left + 12, 83, 36, 36)
-  context.fillStyle = '#ffffff'
-  context.font = '700 12px Arial, sans-serif'
-  context.fillText(initials.value, left + 19, 105)
-  context.fillStyle = '#172b4d'
-  context.font = '700 12px Arial, "Noto Sans Khmer", sans-serif'
-  context.fillText(fullName.value, left + 60, 96)
-  context.fillStyle = '#70819d'
-  context.font = '9px Arial, sans-serif'
-  context.fillText(`${auth.user?.email || profile.value.email || '—'}   ·   ${staffId.value}`, left + 60, 112)
-  let y = 148
-  const drawSection = (title, rows) => {
-    context.fillStyle = '#f4f7fa'
-    context.fillRect(left, y, width, 23)
+  context.fillText('Complete staff profile, personal records, and document summary', left, 56)
+  context.strokeStyle = '#e2eaf3'
+  context.beginPath(); context.moveTo(left, 68); context.lineTo(left + width, 68); context.stroke()
+
+  const detailsX = left
+  const detailsWidth = width
+
+  const drawProfileSection = (title, rows, x, y, cardWidth, columns = 2) => {
+    const headerHeight = 23
+    const contentX = x + 10
+    const contentWidth = cardWidth - 20
+    const colWidth = contentWidth / columns
+    const groups = Math.ceil(rows.length / columns)
+    const cardHeight = headerHeight + groups * 37
+    context.fillStyle = '#fff'
+    context.fillRect(x, y, cardWidth, cardHeight)
+    context.strokeStyle = '#e2eaf3'
+    context.strokeRect(x, y, cardWidth, cardHeight)
+    context.fillStyle = '#f8fafc'
+    context.fillRect(x, y, cardWidth, headerHeight)
     context.fillStyle = '#2864ec'
-    context.fillRect(left, y, 3, 23)
-    context.fillStyle = '#34445c'
-    context.font = '700 9px Arial, "Noto Sans Khmer", sans-serif'
-    context.fillText(title.toUpperCase(), left + 11, y + 15)
-    y += 23
-    for (let index = 0; index < rows.length; index += 2) {
-      const group = rows.slice(index, index + 2)
-      const top = y + 8
-      const colWidth = (width - 34) / 2
-      group.forEach(([key, value], column) => {
-        const x = left + 12 + column * (colWidth + 10)
-        context.fillStyle = '#70819d'
-        context.font = '8px Arial, "Noto Sans Khmer", sans-serif'
-        context.fillText(String(key), x, top + 8)
-        context.fillStyle = '#172b4d'
-        context.font = '600 9px Arial, "Noto Sans Khmer", sans-serif'
-        const lines = wrap(label(value), colWidth - 6).slice(0, 2)
-        lines.forEach((line, lineIndex) => context.fillText(line, x, top + 21 + lineIndex * 11, colWidth - 6))
-      })
-      y += 44
-      context.strokeStyle = '#edf1f6'
-      context.beginPath(); context.moveTo(left, y); context.lineTo(left + width, y); context.stroke()
-    }
-    y += 8
+    context.fillRect(x, y, 3, headerHeight)
+    context.fillStyle = '#45566f'
+    context.font = '700 8px Arial, sans-serif'
+    context.fillText(title.toUpperCase(), x + 10, y + 15, cardWidth - 18)
+    rows.forEach(([key, value], index) => {
+      const group = Math.floor(index / columns)
+      const column = index % columns
+      const cellX = contentX + column * colWidth
+      const cellY = y + headerHeight + group * 37
+      context.fillStyle = '#70819d'
+      context.font = '7px Arial, "Noto Sans Khmer", sans-serif'
+      context.fillText(String(key), cellX, cellY + 12, colWidth - 8)
+      context.fillStyle = '#172b4d'
+      context.font = '600 8px Arial, "Noto Sans Khmer", sans-serif'
+      const valueLines = wrap(label(value), colWidth - 8).slice(0, 2)
+      valueLines.forEach((line, lineIndex) => context.fillText(line, cellX, cellY + 25 + lineIndex * 9, colWidth - 8))
+      if (column > 0) {
+        context.strokeStyle = '#f0f3f7'
+        context.beginPath(); context.moveTo(cellX - 5, cellY + 2); context.lineTo(cellX - 5, cellY + 35); context.stroke()
+      }
+      if (index < rows.length - columns) {
+        context.strokeStyle = '#f0f3f7'
+        context.beginPath(); context.moveTo(x + 1, cellY + 37); context.lineTo(x + cardWidth - 1, cellY + 37); context.stroke()
+      }
+    })
+    return y + cardHeight + 10
   }
-  drawSection('Basic Information', basicRows.value)
-  drawSection('Contact and Address', contactRows.value)
-  drawSection('Qualifications, Experience and Documents', qualifiedRows.value)
+  let detailY = 82
+  detailY = drawProfileSection('Basic Information', basicRows.value, detailsX, detailY, detailsWidth)
+  detailY = drawProfileSection('Contact and Address', contactRows.value, detailsX, detailY, detailsWidth)
+  detailY = drawProfileSection('Family Information', familySummaryRows.value, detailsX, detailY, detailsWidth)
+  detailY = drawProfileSection('Qualifications, Experience and Documents', qualifiedRows.value, detailsX, detailY, detailsWidth)
+  detailY = drawProfileSection('Declaration', declarationRows.value, detailsX, detailY, detailsWidth)
   context.fillStyle = '#91a1b8'
   context.font = '8px Arial, sans-serif'
-  context.fillText(`Generated ${new Date().toLocaleDateString()}`, left, Math.min(y + 6, 820))
-
-  const declarationCanvas = document.createElement('canvas')
-  declarationCanvas.width = canvas.width
-  declarationCanvas.height = canvas.height
-  const declarationContext = declarationCanvas.getContext('2d')
-  if (!declarationContext) return
-  declarationContext.scale(2, 2)
-  declarationContext.fillStyle = '#fff'
-  declarationContext.fillRect(0, 0, 595, 842)
-  declarationContext.fillStyle = '#172b4d'
-  declarationContext.font = '700 20px Arial, "Noto Sans Khmer", sans-serif'
-  declarationContext.fillText('My Profile', left, 42)
-  declarationContext.fillStyle = '#70819d'
-  declarationContext.font = '10px Arial, "Noto Sans Khmer", sans-serif'
-  declarationContext.fillText('Declaration and staff confirmation', left, 59)
-  declarationContext.fillStyle = '#f4f7fb'
-  declarationContext.fillRect(left, 76, width, 58)
-  declarationContext.fillStyle = '#2864ec'
-  declarationContext.fillRect(left + 12, 87, 36, 36)
-  declarationContext.fillStyle = '#fff'
-  declarationContext.font = '700 12px Arial, sans-serif'
-  declarationContext.fillText(initials.value, left + 19, 109)
-  declarationContext.fillStyle = '#172b4d'
-  declarationContext.font = '700 12px Arial, "Noto Sans Khmer", sans-serif'
-  declarationContext.fillText(fullName.value, left + 60, 100)
-  declarationContext.fillStyle = '#70819d'
-  declarationContext.font = '9px Arial, sans-serif'
-  declarationContext.fillText(`${auth.user?.email || profile.value.email || '—'}   ·   ${staffId.value}`, left + 60, 117)
-  declarationContext.fillStyle = '#f4f7fa'
-  declarationContext.fillRect(left, 154, width, 28)
-  declarationContext.fillStyle = '#2864ec'
-  declarationContext.fillRect(left, 154, 3, 28)
-  declarationContext.fillStyle = '#34445c'
-  declarationContext.font = '700 10px Arial, sans-serif'
-  declarationContext.fillText('DECLARATION', left + 12, 172)
-  declarationContext.fillStyle = '#fff'
-  declarationContext.fillRect(left, 182, width, 196)
-  declarationContext.strokeStyle = '#e2eaf3'
-  declarationContext.strokeRect(left, 182, width, 196)
-  declarationContext.fillStyle = '#172b4d'
-  declarationContext.font = '11px Arial, "Noto Sans Khmer", sans-serif'
-  wrap(declarationText, width - 32).forEach((line, index) => declarationContext.fillText(line, left + 16, 207 + index * 17, width - 32))
-  let declarationY = 408
-  declarationRows.value.forEach(([key, value]) => {
-    declarationContext.strokeStyle = '#edf1f6'
-    declarationContext.beginPath(); declarationContext.moveTo(left, declarationY + 30); declarationContext.lineTo(left + width, declarationY + 30); declarationContext.stroke()
-    declarationContext.fillStyle = '#70819d'
-    declarationContext.font = '9px Arial, sans-serif'
-    declarationContext.fillText(key, left + 12, declarationY + 19)
-    declarationContext.fillStyle = '#172b4d'
-    declarationContext.font = '600 10px Arial, "Noto Sans Khmer", sans-serif'
-    declarationContext.textAlign = 'right'
-    declarationContext.fillText(label(value), left + width - 12, declarationY + 19)
-    declarationContext.textAlign = 'left'
-    declarationY += 38
-  })
-  declarationContext.fillStyle = '#91a1b8'
-  declarationContext.font = '8px Arial, sans-serif'
-  declarationContext.fillText(`Generated ${new Date().toLocaleDateString()}`, left, 820)
+  context.fillText(`Generated ${new Date().toLocaleDateString()}`, left, 820)
 
   const encoder = new TextEncoder()
   const encode = (value) => encoder.encode(value)
@@ -244,7 +241,8 @@ const downloadPdf = () => {
     for (const part of parts) { output.set(part, offset); offset += part.length }
     return output
   }
-  const pages = [canvas, declarationCanvas].map((pageCanvas) => Uint8Array.from(atob(pageCanvas.toDataURL('image/jpeg', 0.94).split(',')[1]), (char) => char.charCodeAt(0)))
+  const pageCanvases = [canvas]
+  const pages = pageCanvases.map((pageCanvas) => Uint8Array.from(atob(pageCanvas.toDataURL('image/jpeg', 0.94).split(',')[1]), (char) => char.charCodeAt(0)))
   const objects = []
   objects[1] = encode('<< /Type /Catalog /Pages 2 0 R >>')
   objects[2] = encode(`<< /Type /Pages /Kids [${pages.map((_, index) => `${3 + index * 3} 0 R`).join(' ')}] /Count ${pages.length} >>`)
@@ -252,9 +250,9 @@ const downloadPdf = () => {
     const pageNumber = 3 + index * 3
     const contentNumber = pageNumber + 1
     const imageNumber = pageNumber + 2
-    const pageCanvas = index === 0 ? canvas : declarationCanvas
-    objects[pageNumber] = encode(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 ${imageNumber} 0 R >> >> /Contents ${contentNumber} 0 R >>`)
-    const stream = encode('q 595 0 0 842 0 0 cm /Im0 Do Q')
+    const pageCanvas = pageCanvases[index]
+    objects[pageNumber] = encode(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pdfPageWidth} ${pdfPageHeight}] /Resources << /XObject << /Im0 ${imageNumber} 0 R >> >> /Contents ${contentNumber} 0 R >>`)
+    const stream = encode(`q ${pdfPageWidth} 0 0 ${pdfPageHeight} 0 0 cm /Im0 Do Q`)
     objects[contentNumber] = joinBytes([encode(`<< /Length ${stream.length} >>\nstream\n`), stream, encode('\nendstream')])
     objects[imageNumber] = joinBytes([encode(`<< /Type /XObject /Subtype /Image /Width ${pageCanvas.width} /Height ${pageCanvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imageBytes.length} >>\nstream\n`), imageBytes, encode('\nendstream')])
   })
@@ -306,6 +304,7 @@ onMounted(load)
         </aside>
         <div class="pm-details"><section class="pm-card"><h2><AppIcon name="user" :size="15" />Basic Information</h2><dl class="pm-grid"><div v-for="[name, value] in basicRows" :key="name"><dt>{{ name }}</dt><dd>{{ label(value) }}</dd></div></dl></section>
           <section class="pm-card"><h2><AppIcon name="mail" :size="15" />Contact &amp; Address</h2><dl class="pm-grid pm-grid--contact"><div v-for="[name, value] in contactRows" :key="name" :class="{ 'pm-wide': name === 'Current address' }"><dt>{{ name }}</dt><dd>{{ label(value) }}</dd></div></dl></section>
+          <section class="pm-card"><h2><AppIcon name="users-group" :size="15" />Family Information</h2><dl class="pm-grid pm-grid--family"><div v-for="[name, value] in familyRows" :key="name"><dt>{{ name }}</dt><dd>{{ label(value) }}</dd></div></dl></section>
           <section class="pm-card"><h2><AppIcon name="file-text" :size="15" />Qualifications, Experience &amp; Documents</h2><dl class="pm-grid"><div v-for="[name, value] in qualifiedRows" :key="name"><dt>{{ name }}</dt><dd>{{ value }}</dd></div></dl></section>
           <section class="pm-card pm-declaration"><h2><AppIcon name="shield-check" :size="15" />Declaration</h2><p class="pm-declaration__text">{{ declarationText }}</p><dl class="pm-grid pm-grid--declaration"><div v-for="[name, value] in declarationRows" :key="name"><dt>{{ name }}</dt><dd>{{ label(value) }}</dd></div></dl></section>
         </div>
@@ -360,6 +359,9 @@ onMounted(load)
 .pm-grid dd { min-width: 0; margin: 0; color: #172b4d; font-size: .8rem; font-weight: 550; text-align: right; overflow-wrap: anywhere; }
 .pm-grid--contact .pm-wide { grid-column: 1 / -1; border-right: 0 !important; }
 .pm-grid--contact .pm-wide dd { max-width: 76%; }
+.pm-grid--family { grid-template-columns: 1fr; }
+.pm-grid--family > div { align-items: flex-start; border-right: 0 !important; }
+.pm-grid--family dd { max-width: 78%; white-space: pre-line; }
 .pm-declaration__text { margin: 0; padding: 14px; border-bottom: 1px solid #edf2f7; color: #52647e; line-height: 1.7; }
 .pm-grid--declaration { grid-template-columns: 1fr; }
 .pm-grid--declaration > div { border-right: 0 !important; }
