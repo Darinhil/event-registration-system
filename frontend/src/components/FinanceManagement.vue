@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import organizationLogo from '../assets/LLEE_Cambodia_Inverse_L.png'
+import AppIcon from './AppIcon.vue'
 import { createFinanceBudget, createFinanceVoucher, getFinanceBudgets, getFinanceReport, getFinanceVoucher, getFinanceVouchers, transitionFinanceBudget, transitionFinanceVoucher, updateFinanceBudget, updateFinanceVoucher } from '../services/financeVoucherService'
 
 const today = new Date()

@@ -235,6 +235,16 @@ class StaffRequestTest extends TestCase
         $this->putJson('/api/me/personnel-profile', ['profile' => ['disability' => ['type' => 'Z']]])->assertJsonValidationErrors('profile.disability.type');
     }
 
+    public function test_a_draft_saves_with_a_contact_row_missing_its_phone_but_submitting_needs_it(): void
+    {
+        Sanctum::actingAs($this->officer);
+        // The form pre-fills a contact row from the account, which may have an email but no phone.
+        $contact = ['contactDetails' => [['phone' => '', 'email' => 'a@example.com', 'phoneType' => 'Primary', 'emailType' => 'Primary']]];
+
+        $this->putJson('/api/me/personnel-profile', ['profile' => $contact])->assertOk();
+        $this->putJson('/api/me/personnel-profile', ['submit' => true, 'profile' => $contact])->assertJsonValidationErrors('profile.contactDetails.0.phone');
+    }
+
     public function test_dsa_claim_stores_both_tables_and_sums_them(): void
     {
         Sanctum::actingAs($this->officer);

@@ -77,9 +77,7 @@ const printRows = computed(() => [
   ...basicRows.value,
   ...contactRows.value,
   ...familyRows.value,
-  ...qualifiedRows.value.slice(0, -1),
-  ['Emergency contacts', (profile.value.contacts || []).length],
-  qualifiedRows.value.at(-1),
+  ...qualifiedRows.value,
   ...declarationRows.value,
 ])
 const wrapForCell = (value, limit = 84) => {
