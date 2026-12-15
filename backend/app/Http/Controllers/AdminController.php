@@ -416,7 +416,7 @@ class AdminController extends Controller
         $onDay = fn (CheckIn $checkIn) => ! $date || $checkIn->attendanceDay() === $date;
 
         $registrations = $event->registrations()
-            ->with(['user:id,name,email,phone,profile_photo', 'checkIns.staff:id,name'])
+            ->with(['user:id,name,email,phone,profile_photo', 'checkIns.staff:id,name', 'giftHandout.giver:id,name'])
             ->when($request->boolean('checked_in'), fn ($query) => $query->whereHas('checkIns', fn ($q) => $q->when($date, fn ($q) => $q->where('attendance_date', $date))))
             ->latest()
             ->get();
@@ -435,6 +435,8 @@ class AdminController extends Controller
                 'photo_consent' => (bool) $registration->photo_consent,
                 'gift_received' => $registration->gift_received,
                 'answered_after_check_in' => $registration->after_check_in_answered_at !== null,
+                'gift_given_at' => $registration->giftHandout?->given_at?->toIso8601String(),
+                'gift_given_by' => $registration->giftHandout?->giver?->name,
                 'checked_in_by' => $checkIn->staff?->name,
             ]))
             ->sortByDesc('checked_in_at')
@@ -446,6 +448,7 @@ class AdminController extends Controller
         return response()->json(['data' => [
             'event' => ['id' => $event->id, 'name' => $event->name, 'starts_at' => $event->starts_at?->toIso8601String(), 'location' => $event->location, 'capacity' => $event->capacity, 'check_in_qr_token' => $event->checkInQrToken()],
             'summary' => ['expected' => $total, 'checked_in' => $checkedIn, 'remaining' => max($total - $checkedIn, 0), 'rate' => $total ? round($checkedIn / $total * 1000) / 10 : 0],
+            'gifts' => GiftController::summary($event),
             // Answers attendees gave on their pass after checking in, for events that ask.
             'after_check_in' => [
                 'enabled' => (bool) ($event->form_config['settings']['ask_after_check_in'] ?? false),

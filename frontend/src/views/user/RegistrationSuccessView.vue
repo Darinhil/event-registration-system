@@ -169,7 +169,11 @@ const QUESTIONS = [
   { key: 'photo_consent', icon: 'camera', km: 'តើយើងអាចបង្ហោះរូបថតរបស់អ្នកពីព្រឹត្តិការណ៍នេះ នៅលើបណ្ដាញសង្គមរបស់យើងបានទេ?', en: 'Can photos of you at this event be posted on our social media?', shortKm: 'រូបថតលើបណ្ដាញសង្គម', shortEn: 'Photos on social media', note: 'អ្នកអាចប្ដូរចម្លើយនេះពេលក្រោយ / You can change this later.' },
   { key: 'gift_received', icon: 'gift', km: 'តើអ្នកបានទទួលអំណោយរបស់អ្នកហើយឬនៅ?', en: 'Did you receive your gift?', shortKm: 'ទទួលបានអំណោយ', shortEn: 'Gift received' },
 ]
-const answeredCount = computed(() => QUESTIONS.filter((question) => answers[question.key] !== null).length)
+// Events with a gift desk record the gift there, so attendees are asked only about photos.
+const giftDesk = computed(() => Boolean(registration.value?.gift?.enabled))
+const questions = computed(() => (giftDesk.value ? QUESTIONS.filter((question) => question.key !== 'gift_received') : QUESTIONS))
+const answeredCount = computed(() => questions.value.filter((question) => answers[question.key] !== null).length)
+const allAnswered = computed(() => answeredCount.value === questions.value.length)
 const yesNo = (value) => (value ? 'បាទ/ចាស / Yes' : 'ទេ / No')
 const changeAnswers = () => {
   answers.photo_consent = registration.value.photo_consent ?? null
@@ -179,11 +183,11 @@ const changeAnswers = () => {
 }
 const saveAnswers = async () => {
   if (answerSaving.value) return
-  if (answers.photo_consent === null || answers.gift_received === null) { answerError.value = 'សូមឆ្លើយសំណួរទាំងពីរ / Please answer both questions.'; return }
+  if (!allAnswered.value) { answerError.value = 'សូមឆ្លើយសំណួរទាំងអស់ / Please answer every question.'; return }
   answerSaving.value = true
   answerError.value = ''
   try {
-    const { data } = await answerAfterCheckIn(registration.value.id, { ...answers })
+    const { data } = await answerAfterCheckIn(registration.value.id, Object.fromEntries(questions.value.map((question) => [question.key, answers[question.key]])))
     registration.value = data.data
     store.current = data.data
     editingAnswers.value = false
@@ -247,19 +251,19 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
           <header class="rp-ask__head">
             <span class="rp-ask__badge" aria-hidden="true"><AppIcon name="check-circle" :size="22" /></span>
             <div class="rp-ask__title">
-              <h2 id="rp-ask-title">សំណួរខ្លីៗពីរ<span>Two quick questions</span></h2>
+              <h2 id="rp-ask-title">{{ questions.length === 1 ? 'សំណួរខ្លីមួយ' : 'សំណួរខ្លីៗពីរ' }}<span>{{ questions.length === 1 ? 'One quick question' : 'Two quick questions' }}</span></h2>
               <p>{{ editingAnswers ? 'ប្ដូរចម្លើយរបស់អ្នក / Update your answers' : 'អ្នកបានចុះវត្តមានហើយ — ឆ្លើយដើម្បីបញ្ចប់ / You’re checked in — answer to finish' }}</p>
             </div>
-            <span class="rp-ask__count" role="status" :aria-label="`${answeredCount} of 2 answered`">{{ answeredCount }}/2</span>
+            <span class="rp-ask__count" role="status" :aria-label="`${answeredCount} of ${questions.length} answered`">{{ answeredCount }}/{{ questions.length }}</span>
           </header>
-          <div class="rp-ask__progress" aria-hidden="true"><span :style="{ width: `${answeredCount * 50}%` }" /></div>
+          <div class="rp-ask__progress" aria-hidden="true"><span :style="{ width: `${(answeredCount / questions.length) * 100}%` }" /></div>
 
           <form class="rp-ask__form" novalidate @submit.prevent="saveAnswers">
-            <fieldset v-for="(question, index) in QUESTIONS" :key="question.key" class="rp-ask__q" :class="{ 'is-answered': answers[question.key] !== null }">
+            <fieldset v-for="(question, index) in questions" :key="question.key" class="rp-ask__q" :class="{ 'is-answered': answers[question.key] !== null }">
               <legend>
                 <span class="rp-ask__icon" aria-hidden="true"><AppIcon :name="answers[question.key] !== null ? 'check' : question.icon" :size="18" /></span>
                 <span class="rp-ask__text">
-                  <span class="rp-ask__step">សំណួរ {{ index + 1 }} · Question {{ index + 1 }}</span>
+                  <span v-if="questions.length > 1" class="rp-ask__step">សំណួរ {{ index + 1 }} · Question {{ index + 1 }}</span>
                   <span lang="km" class="rp-ask__km">{{ question.km }}</span>
                   <span class="rp-ask__en">{{ question.en }}</span>
                 </span>
@@ -277,11 +281,11 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
             <p v-if="answerError" class="rp-ask__error" role="alert"><AppIcon name="alert-circle" :size="16" />{{ answerError }}</p>
             <div class="rp-ask__actions">
               <button v-if="editingAnswers" type="button" class="rp-btn rp-btn--ghost" :disabled="answerSaving" @click="editingAnswers = false">បោះបង់ / Cancel</button>
-              <button type="submit" class="rp-btn rp-btn--primary rp-ask__save" :disabled="answerSaving || answeredCount < QUESTIONS.length" :aria-busy="answerSaving" aria-describedby="rp-ask-hint">
+              <button type="submit" class="rp-btn rp-btn--primary rp-ask__save" :disabled="answerSaving || !allAnswered" :aria-busy="answerSaving" aria-describedby="rp-ask-hint">
                 <AppIcon name="check" :size="17" />{{ answerSaving ? 'កំពុងរក្សាទុក… / Saving…' : 'រក្សាទុកចម្លើយ / Save answers' }}
               </button>
             </div>
-            <p v-if="answeredCount < QUESTIONS.length" id="rp-ask-hint" class="rp-ask__hint">ឆ្លើយសំណួរទាំងពីរ ដើម្បីរក្សាទុក / Answer both questions to save</p>
+            <p v-if="!allAnswered" id="rp-ask-hint" class="rp-ask__hint">{{ questions.length === 1 ? 'ជ្រើសចម្លើយ ដើម្បីរក្សាទុក / Choose an answer to save' : 'ឆ្លើយសំណួរទាំងពីរ ដើម្បីរក្សាទុក / Answer both questions to save' }}</p>
           </form>
         </section>
 
@@ -294,7 +298,7 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
             <button type="button" class="rp-btn rp-btn--ghost rp-ask__change" @click="changeAnswers"><AppIcon name="pen" :size="14" />ប្ដូរ / Change</button>
           </header>
           <ul class="rp-ask__summary">
-            <li v-for="question in QUESTIONS" :key="question.key">
+            <li v-for="question in questions" :key="question.key">
               <span class="rp-ask__icon" aria-hidden="true"><AppIcon :name="question.icon" :size="16" /></span>
               <span class="rp-ask__text"><span lang="km" class="rp-ask__km">{{ question.shortKm }}</span><span class="rp-ask__en">{{ question.shortEn }}</span></span>
               <strong :class="registration[question.key] ? 'is-yes' : 'is-no'"><AppIcon :name="registration[question.key] ? 'check' : 'x'" :size="13" />{{ yesNo(registration[question.key]) }}</strong>
@@ -370,6 +374,11 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
           <p v-else lang="km">អ្នកបានចុះវត្តមានរួចរាល់។ សូមអរគុណដែលបានចូលរួម!</p>
           <p v-if="multiDay" class="rp-en">You’ve checked in on <strong>{{ daysAttended }} of {{ registration.attendance_days.length }} days</strong>, most recently <strong>{{ fmtDay(registration.checked_in_at) }}</strong> at <strong>{{ fmtTime(registration.checked_in_at) }}</strong>.<template v-if="daysAttended < registration.attendance_days.length"> Bring the same QR code on the other days.</template><template v-else> Thanks for coming!</template></p>
           <p v-else class="rp-en">You checked in on <strong>{{ fmtDay(registration.checked_in_at) }}</strong> at <strong>{{ fmtTime(registration.checked_in_at) }}</strong>. Thanks for coming!</p>
+          <p v-if="giftDesk" class="rp-gift" :class="{ 'is-given': registration.gift.given_at }">
+            <AppIcon name="gift" :size="16" />
+            <span v-if="registration.gift.given_at">បានទទួលអំណោយ / {{ registration.gift.name }} received at {{ fmtTime(registration.gift.given_at) }}</span>
+            <span v-else>យកអំណោយរបស់អ្នកនៅតុអំណោយ / Collect your {{ registration.gift.name.toLowerCase() }} at the gift desk</span>
+          </p>
           </div>
         </section>
       </template>
@@ -378,6 +387,10 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
 </template>
 
 <style scoped>
+.rp-gift { display: inline-flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 6px 12px; border-radius: 999px; background: #fff4dc; color: #8a5a06; font-size: .84rem; font-weight: 650; }
+.rp-gift.is-given { background: #f3e8ff; color: #6b21a8; }
+.rp-gift svg { flex: none; }
+
 /* Questions after check-in */
 .rp-ask { overflow: hidden; margin: 0 0 16px; border: 1px solid #cdeadf; border-radius: 20px; background: #fff; box-shadow: 0 18px 40px -28px rgba(11, 127, 98, .6); }
 .rp-ask__head { display: flex; align-items: center; gap: 14px; padding: 18px 20px 16px; background: linear-gradient(135deg, #eaf8f2 0%, #fff 75%); }

@@ -31,10 +31,13 @@ class RegistrationController extends Controller
         abort_unless($registration->event?->form_config['settings']['ask_after_check_in'] ?? false, 422, 'This event doesn’t ask these questions.');
         if (! $registration->checkIns()->exists()) throw ValidationException::withMessages(['registration' => 'You can answer these once you’ve checked in.']);
 
-        $data = $request->validate(['photo_consent' => ['required', 'boolean'], 'gift_received' => ['required', 'boolean']], [
+        // Events with a gift desk record the gift there, so attendees are only asked about photos.
+        $giftDesk = $registration->event->gift()['enabled'];
+        $data = $request->validate(['photo_consent' => ['required', 'boolean'], 'gift_received' => [$giftDesk ? 'nullable' : 'required', 'boolean']], [
             'photo_consent.required' => 'Choose yes or no for photos on social media.',
             'gift_received.required' => 'Choose yes or no for the gift.',
         ]);
+        if ($giftDesk) unset($data['gift_received']);
         $registration->update([...$data, 'after_check_in_answered_at' => now()]);
 
         $registration->load('checkIns', 'event');

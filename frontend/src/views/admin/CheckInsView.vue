@@ -6,6 +6,8 @@ import AppIcon from '../../components/AppIcon.vue'
 import QRScanner from '../../components/QRScanner.vue'
 import QRCodeDisplay from '../../components/QRCodeDisplay.vue'
 import { useCheckInStore } from '../../stores/checkIn'
+import { useAuthStore } from '../../stores/auth'
+import { giveGift, undoGift } from '../../services/checkInService'
 import { getAdminEvents, getEventCheckInSummary, regenerateEventCheckInQr } from '../../services/adminService'
 import { eventPhase, percentOf, phaseLabels, toCsv } from '../../utils/eventStats'
 import { checkInParts, dayLabel } from '../../utils/eventDays'
@@ -29,7 +31,11 @@ const phase = computed(() => selectedEvent.value ? eventPhase(selectedEvent.valu
 const summary = computed(() => desk.value?.summary || null)
 // Answers attendees give on their pass after checking in, when the event asks.
 const afterCheckIn = computed(() => desk.value?.after_check_in || null)
-const giftLabel = (item) => (item.gift_received === true ? 'Yes' : item.gift_received === false ? 'No' : 'Not answered')
+// The gift desk, for events that give a gift: staff record each handout, so it replaces the attendee's own answer.
+const gifts = computed(() => (desk.value?.gifts?.enabled ? desk.value.gifts : null))
+const giftLabel = (item) => gifts.value
+  ? (item.gift_given_at ? 'Yes' : 'Not yet')
+  : (item.gift_received === true ? 'Yes' : item.gift_received === false ? 'No' : 'Not answered')
 // People register once and check in once per day with the same QR code. The desk shows one day
 // at a time (today while the event is on); '' lets the server choose, 'all' shows every day.
 const deskDate = ref('')
@@ -141,6 +147,7 @@ function resetLookup({ keepMode = false } = {}) {
   suggestions.value = []
   lookupError.value = null
   success.value = null
+  giftSuccess.value = null
   confirming.value = false
   lastCredential.value = ''
   store.reset()
@@ -313,6 +320,77 @@ const nextAttendee = async () => {
   if (mode.value === 'scan') startCamera()
   else (mode.value === 'code' ? codeInput : searchInput).value?.focus()
 }
+// ----- Gift desk -----
+const auth = useAuthStore()
+const deskKind = ref('check-in') // 'check-in' | 'gift'
+watch(gifts, (value) => { if (!value) deskKind.value = 'check-in' })
+const giftBusy = ref(false)
+const giftSuccess = ref(null) // { name, at }
+watch(() => attendee.value?.id, () => { giftSuccess.value = null })
+const hasCheckedIn = computed(() => Boolean(attendee.value?.checked_in_at || attendee.value?.attendance_days?.some((day) => day.checked_in_at)))
+const giftState = computed(() => {
+  if (!attendee.value) return ''
+  if (wrongEvent.value) return 'wrong-event'
+  if (ineligibleReason.value) return 'ineligible'
+  if (attendee.value.gift?.given_at) return 'gift-given'
+  if (!hasCheckedIn.value) return 'gift-not-in'
+  if (gifts.value?.left === 0) return 'gift-out'
+  return 'gift-ready'
+})
+// Matches the server: anyone at the desk within 5 minutes, a Master Admin at any time.
+const UNDO_MS = 5 * 60 * 1000
+const canUndoGift = computed(() => {
+  const at = attendee.value?.gift?.given_at
+  return Boolean(at) && (auth.isAdmin || Date.now() - new Date(at).getTime() < UNDO_MS)
+})
+const giftError = (error) => error.response?.data?.errors?.credential?.[0] || error.response?.data?.message || 'The gift wasn’t recorded.'
+const giveGiftNow = async () => {
+  const item = attendee.value
+  if (!item || giftState.value !== 'gift-ready' || giftBusy.value) return
+  const credential = item.registration_code || item.qr_token
+  giftBusy.value = true
+  lookupError.value = null
+  try {
+    const { data } = await giveGift(selectedEventId.value, credential)
+    attendee.value = { ...item, gift: { ...item.gift, ...data.data } }
+    giftSuccess.value = { name: item.full_name || 'Attendee', at: data.data.given_at }
+    if (desk.value) desk.value = { ...desk.value, gifts: data.summary }
+    loadDesk({ silent: true })
+    await nextTick()
+    nextButton.value?.focus()
+  } catch (error) {
+    if (error?.response?.status === 422) {
+      // Most likely given at another desk a moment ago: show who gave it.
+      lookupError.value = { title: 'Gift not given', message: giftError(error) }
+      try { attendee.value = await store.lookup(credential) } catch { /* keep the previous card */ }
+      loadDesk({ silent: true })
+    } else {
+      lookupError.value = describeError(error, 'Gift not saved')
+      lookupError.value.title = 'Gift not saved'
+      if (lookupError.value.retry) lookupError.value.action = giveGiftNow
+    }
+  } finally {
+    giftBusy.value = false
+  }
+}
+const undoGiftNow = async () => {
+  const item = attendee.value
+  if (!item?.gift?.given_at || giftBusy.value) return
+  giftBusy.value = true
+  lookupError.value = null
+  try {
+    const { data } = await undoGift(selectedEventId.value, item.id)
+    attendee.value = { ...item, gift: { ...item.gift, given_at: null, given_by: null } }
+    giftSuccess.value = null
+    if (desk.value) desk.value = { ...desk.value, gifts: data.summary }
+    loadDesk({ silent: true })
+  } catch (error) {
+    lookupError.value = { title: 'Gift not undone', message: giftError(error) }
+  } finally {
+    giftBusy.value = false
+  }
+}
+
 const switchToOtherEvent = () => {
   if (!otherEvent.value) return
   const keep = attendee.value
@@ -385,8 +463,8 @@ const regenerate = async () => {
 
 // ----- Log export -----
 const exportLog = () => {
-  const header = ['Attendee', 'Registration code', 'Day', 'Email', 'Phone', 'Photo/Media', ...(afterCheckIn.value?.enabled ? ['Gift received'] : []), 'Check-in date', 'Check-in time', 'Checked in by']
-  const rows = recentCheckIns.value.map((item) => [item.name, item.registration_code, item.day_number ? `Day ${item.day_number} (${item.attendance_date})` : item.attendance_date || '', item.email, item.phone, item.photo_consent ? 'Yes' : 'No', ...(afterCheckIn.value?.enabled ? [giftLabel(item)] : []), checkInParts(item.checked_in_at).date, checkInParts(item.checked_in_at).time, item.checked_in_by])
+  const header = ['Attendee', 'Registration code', 'Day', 'Email', 'Phone', 'Photo/Media', ...(gifts.value || afterCheckIn.value?.enabled ? ['Gift received'] : []), 'Check-in date', 'Check-in time', 'Checked in by']
+  const rows = recentCheckIns.value.map((item) => [item.name, item.registration_code, item.day_number ? `Day ${item.day_number} (${item.attendance_date})` : item.attendance_date || '', item.email, item.phone, item.photo_consent ? 'Yes' : 'No', ...(gifts.value || afterCheckIn.value?.enabled ? [giftLabel(item)] : []), checkInParts(item.checked_in_at).date, checkInParts(item.checked_in_at).time, item.checked_in_by])
   const blob = new Blob(['﻿' + toCsv(header, rows)], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -468,6 +546,10 @@ onBeforeUnmount(() => { cameraOn.value = false })
             <span class="ck-progress" role="progressbar" aria-label="Attendance" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="checkInRate"><span :style="{ width: `${checkInRate}%` }" /></span>
           </div>
         </div>
+        <p v-if="gifts && !deskLoading && summary" class="ck-answers">
+          <AppIcon name="gift" :size="16" />
+          <span><strong>{{ gifts.name }}:</strong> {{ gifts.given }} given<template v-if="gifts.stock !== null"> · {{ gifts.left }} of {{ gifts.stock }} left</template></span>
+        </p>
         <p v-if="afterCheckIn?.enabled && !deskLoading && summary" class="ck-answers">
           <AppIcon name="check-circle" :size="16" />
           <span><strong>After check-in answers:</strong> {{ afterCheckIn.answered }} answered · {{ afterCheckIn.photos_yes }} OK with photos on social media · {{ afterCheckIn.gift_yes }} received the gift</span>
@@ -484,6 +566,10 @@ onBeforeUnmount(() => { cameraOn.value = false })
       <div class="ck-grid">
         <!-- 2–4. Check-in workspace -->
         <section class="ck-card ck-work" aria-labelledby="ck-work-title">
+          <div v-if="gifts" class="ck-desk-kind" role="group" aria-label="Which desk">
+            <button type="button" :aria-pressed="deskKind === 'check-in'" :class="{ 'is-active': deskKind === 'check-in' }" @click="deskKind = 'check-in'"><AppIcon name="user-check" :size="17" />Check-in desk</button>
+            <button type="button" :aria-pressed="deskKind === 'gift'" :class="{ 'is-active': deskKind === 'gift' }" @click="deskKind = 'gift'"><AppIcon name="gift" :size="17" />Gift desk<span class="ck-desk-kind__count">{{ gifts.given }}{{ gifts.stock ? ` / ${gifts.stock}` : '' }}</span></button>
+          </div>
           <header class="ck-work__head">
             <h2 id="ck-work-title"><span class="ck-step">2</span>Find attendee</h2>
             <div class="ck-modes" role="group" aria-label="How to find the attendee">
@@ -554,7 +640,11 @@ onBeforeUnmount(() => { cameraOn.value = false })
             </div>
 
             <article v-if="attendee" class="ck-person" :class="`is-${state}`" aria-labelledby="ck-person-name">
-              <div v-if="success" class="ck-success" role="status">
+              <div v-if="deskKind === 'gift' && giftSuccess" class="ck-success" role="status">
+                <AppIcon name="gift" :size="22" />
+                <div><strong>{{ gifts?.name || 'Gift' }} given to {{ giftSuccess.name }}</strong><p>Recorded at {{ clock(giftSuccess.at) }}.</p></div>
+              </div>
+              <div v-else-if="success" class="ck-success" role="status">
                 <AppIcon name="check-circle" :size="22" />
                 <div><strong>{{ success.name }} is checked in</strong><p>Recorded at {{ clock(success.at) }}.</p></div>
               </div>
@@ -568,6 +658,10 @@ onBeforeUnmount(() => { cameraOn.value = false })
                     <span class="ck-badge ck-badge--neutral">{{ statusLabel(attendee.status) }}</span>
                     <span v-if="attendee.checked_in_at" class="ck-badge ck-badge--in"><AppIcon name="check" :size="13" />Checked in</span>
                     <span v-else class="ck-badge ck-badge--wait">Not checked in</span>
+                    <template v-if="gifts">
+                      <span v-if="attendee.gift?.given_at" class="ck-badge ck-badge--gift"><AppIcon name="gift" :size="13" />Gift received {{ shortTime(attendee.gift.given_at) }}</span>
+                      <span v-else class="ck-badge ck-badge--neutral"><AppIcon name="gift" :size="13" />No gift yet</span>
+                    </template>
                   </div>
                 </div>
               </header>
@@ -590,7 +684,36 @@ onBeforeUnmount(() => { cameraOn.value = false })
 
               <!-- Step 4 -->
               <footer class="ck-person__foot">
-                <template v-if="state === 'ready'">
+                <template v-if="deskKind === 'gift' && giftState.startsWith('gift-')">
+                  <template v-if="giftState === 'gift-ready'">
+                    <p class="ck-alert ck-alert--ok"><AppIcon name="check-circle" :size="18" /><span>Checked in. Hand over the {{ (gifts?.name || 'gift').toLowerCase() }}, then press Give gift.{{ gifts?.left !== null && gifts?.left !== undefined ? ` ${gifts.left} left.` : '' }}</span></p>
+                    <div class="ck-actions">
+                      <button type="button" class="ck-btn ck-btn--primary ck-btn--lg" :disabled="giftBusy" :aria-busy="giftBusy" @click="giveGiftNow">
+                        <span v-if="giftBusy" class="ck-spinner ck-spinner--light" aria-hidden="true" /><AppIcon v-else name="gift" :size="19" />{{ giftBusy ? 'Saving…' : 'Give gift' }}
+                      </button>
+                      <button type="button" class="ck-btn ck-btn--ghost ck-btn--lg" :disabled="giftBusy" @click="nextAttendee">Cancel</button>
+                    </div>
+                  </template>
+                  <template v-else-if="giftState === 'gift-given'">
+                    <p v-if="!giftSuccess" class="ck-alert ck-alert--error"><AppIcon name="alert-circle" :size="18" /><span>Already received at {{ shortTime(attendee.gift.given_at) }}<template v-if="attendee.gift.given_by">, given by {{ attendee.gift.given_by }}</template>. Don’t give a second gift.</span></p>
+                    <div class="ck-actions">
+                      <button v-if="canUndoGift" type="button" class="ck-btn ck-btn--ghost ck-btn--lg" :disabled="giftBusy" @click="undoGiftNow"><AppIcon name="undo" :size="17" />{{ giftBusy ? 'Undoing…' : 'Undo' }}</button>
+                      <button ref="nextButton" type="button" class="ck-btn ck-btn--primary ck-btn--lg" :disabled="giftBusy" @click="nextAttendee"><AppIcon :name="mode === 'scan' ? 'scan' : 'arrow-right'" :size="18" />{{ mode === 'scan' ? 'Scan next attendee' : 'Next attendee' }}</button>
+                    </div>
+                  </template>
+                  <template v-else-if="giftState === 'gift-not-in'">
+                    <p class="ck-alert ck-alert--warn"><AppIcon name="info" :size="18" /><span>Not checked in yet. Gifts go to people who checked in, so check them in first.</span></p>
+                    <div class="ck-actions">
+                      <button type="button" class="ck-btn ck-btn--primary ck-btn--lg" @click="deskKind = 'check-in'"><AppIcon name="user-check" :size="18" />Check in now</button>
+                      <button type="button" class="ck-btn ck-btn--ghost ck-btn--lg" @click="nextAttendee">Next attendee</button>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <p class="ck-alert ck-alert--error"><AppIcon name="alert-circle" :size="18" /><span>All {{ gifts?.stock }} gifts have been given out.</span></p>
+                    <button type="button" class="ck-btn ck-btn--primary ck-btn--lg ck-btn--block" @click="nextAttendee">Next attendee</button>
+                  </template>
+                </template>
+                <template v-else-if="state === 'ready'">
                   <p v-if="timingNote" class="ck-alert ck-alert--warn"><AppIcon name="info" :size="18" /><span>{{ timingNote }}</span></p>
                   <fieldset class="ck-consent">
                     <legend>Media consent</legend>
@@ -712,7 +835,8 @@ onBeforeUnmount(() => { cameraOn.value = false })
               <span class="ck-log__meta">
                 <small>{{ item.registration_code }}<template v-if="item.checked_in_by"> · by {{ item.checked_in_by }}</template></small>
                 <span class="ck-log__consent" :class="item.photo_consent ? 'is-yes' : 'is-no'">Photo/Media: {{ item.photo_consent ? 'Yes' : 'No' }}</span>
-                <span v-if="afterCheckIn?.enabled" class="ck-log__consent" :class="item.gift_received === true ? 'is-yes' : 'is-no'">Gift: {{ giftLabel(item) }}</span>
+                <span v-if="gifts" class="ck-log__consent" :class="item.gift_given_at ? 'is-yes' : 'is-no'">Gift: {{ item.gift_given_at ? shortTime(item.gift_given_at) : 'Not yet' }}</span>
+                <span v-else-if="afterCheckIn?.enabled" class="ck-log__consent" :class="item.gift_received === true ? 'is-yes' : 'is-no'">Gift: {{ giftLabel(item) }}</span>
               </span>
             </span>
             <time :datetime="item.checked_in_at">{{ shortTime(item.checked_in_at) }}</time>

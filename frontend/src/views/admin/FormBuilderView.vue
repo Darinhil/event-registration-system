@@ -36,6 +36,7 @@ const activeTab = ref('builder') // builder | settings | publish
 const settings = reactive({
   registration_start: '', registration_end: '', max_participants: null,
   one_per_account: true, allow_user_edit: true, ask_after_check_in: false,
+  gift_enabled: false, gift_name: '', gift_stock: null,
   success_message: 'Thank you! Your registration has been received.',
   show_privacy_policy: false, require_agreement: false, terms_url: '',
 })
@@ -123,6 +124,10 @@ const issues = computed(() => {
     const max = Number(settings.max_participants)
     if (!Number.isInteger(max) || max < 1) at('max_participants', 'Enter a whole number of 1 or more, or leave it empty.')
     else if (max < registrationsCount.value) at('max_participants', `${registrationsCount.value} people are already registered, so the limit can’t be lower than that.`)
+  }
+  if (settings.gift_enabled && !isBlank(settings.gift_stock)) {
+    const stock = Number(settings.gift_stock)
+    if (!Number.isInteger(stock) || stock < 1) at('gift_stock', 'Enter a whole number of 1 or more, or leave it empty for no limit.')
   }
   if (settings.terms_url && !/^https?:\/\/\S+\.\S+/.test(settings.terms_url)) at('terms_url', 'Enter a full web address starting with https://')
   return list
@@ -232,7 +237,7 @@ const load = async () => {
 const serialize = () => ({
   form_title: formTitle.value.trim() || 'Event Registration Form',
   form_description: formDescription.value,
-  config: { settings: { ...settings, max_participants: isBlank(settings.max_participants) ? null : Number(settings.max_participants) }, steps: steps.value },
+  config: { settings: { ...settings, max_participants: isBlank(settings.max_participants) ? null : Number(settings.max_participants), gift_name: settings.gift_name?.trim() || null, gift_stock: isBlank(settings.gift_stock) ? null : Number(settings.gift_stock) }, steps: steps.value },
   // The id lets the server update fields in place, so existing registrations keep their answers.
   fields: fields.value.map((field) => ({
     id: field.id,
@@ -1079,7 +1084,25 @@ const goWorkflow = (key) => { if (key === 'preview') openPreview(); else activeT
               <span class="fb-switch-ui" aria-hidden="true"></span>
               <span><strong>Ask about photos and the gift</strong><small>“Can photos of you be posted on our social media?” and “Did you receive your gift?” — both Yes or No.</small></span>
             </label>
-            <p v-if="settings.ask_after_check_in" class="fb-hint">Answers show on the check-in desk and in the registrant export. A photo answer replaces the one from the registration form.</p>
+            <p v-if="settings.ask_after_check_in" class="fb-hint">Answers show on the check-in desk and in the registrant export. A photo answer replaces the one from the registration form.<template v-if="settings.gift_enabled"> The gift question is skipped, because the gift desk records gifts.</template></p>
+          </section>
+
+          <section class="fb-panel fb-section">
+            <h2>Gift desk</h2>
+            <p class="fb-section-lead">Staff scan each checked-in attendee’s pass and press “Give gift”. Each person can receive one gift.</p>
+            <label class="fb-switch">
+              <input v-model="settings.gift_enabled" type="checkbox" @change="touch" />
+              <span class="fb-switch-ui" aria-hidden="true"></span>
+              <span><strong>This event gives a gift</strong><small>Adds a Gift desk to the check-in page.</small></span>
+            </label>
+            <template v-if="settings.gift_enabled">
+              <label class="fb-field-label" for="fb-s-gift-name">Gift name <span>Optional</span></label>
+              <input id="fb-s-gift-name" v-model="settings.gift_name" class="fb-input" type="text" maxlength="80" placeholder="e.g. Tote bag" @input="touch" />
+              <label class="fb-field-label" for="fb-s-gift-stock">How many gifts <span>Optional</span></label>
+              <input id="fb-s-gift-stock" v-model="settings.gift_stock" class="fb-input" :class="{ 'is-invalid': settingIssue('gift_stock') }" type="number" min="1" step="1" placeholder="No limit" :aria-describedby="settingIssue('gift_stock') ? 'fb-s-gift-stock-err' : undefined" @input="touch" />
+              <p v-if="settingIssue('gift_stock')" id="fb-s-gift-stock-err" class="fb-inline-issue"><AppIcon name="alert-circle" :size="15" />{{ settingIssue('gift_stock') }}</p>
+              <p v-else class="fb-hint">The desk stops giving gifts once this many are handed out.</p>
+            </template>
           </section>
 
           <section class="fb-panel fb-section">

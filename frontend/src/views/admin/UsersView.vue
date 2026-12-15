@@ -134,7 +134,10 @@ const buildRow = (user, registration) => {
     age: ageGroup,
     ageGroup,
     photoConsent: registration.photo_consent === true,
-    gift: registration.gift_received === true ? 'Yes' : registration.gift_received === false ? 'No' : '',
+    // The gift desk's record when the event has one, otherwise the attendee's own answer.
+    gift: registration.gift?.enabled
+      ? (registration.gift.given_at ? 'Yes' : 'No')
+      : registration.gift_received === true ? 'Yes' : registration.gift_received === false ? 'No' : '',
     ethnicity: readable(registration.ethnicity || pickAnswer(registration, ['ethnicity', 'race'])),
     disabilities,
     registeredAt: registration.created_at ? new Date(registration.created_at) : null,

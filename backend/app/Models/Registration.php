@@ -37,6 +37,8 @@ class Registration extends Model
     public function checkIns(): HasMany { return $this->hasMany(CheckIn::class); }
     /** The latest check-in: whether this person has checked in at all. */
     public function checkIn(): HasOne { return $this->hasOne(CheckIn::class)->latestOfMany(); }
+    /** The gift handed over at the event's gift desk, when the event gives one. */
+    public function giftHandout(): HasOne { return $this->hasOne(GiftHandout::class); }
 
     /** The check-in for the day check-in is open for now (today while the event is on); once the event is over, the latest. */
     public function currentCheckIn(): ?CheckIn

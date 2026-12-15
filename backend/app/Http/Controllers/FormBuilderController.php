@@ -78,6 +78,9 @@ class FormBuilderController extends Controller
             'form_description' => ['nullable', 'string', 'max:1000'],
             'config' => ['nullable', 'array'],
             'config.steps' => ['nullable', 'array'],
+            'config.settings.gift_enabled' => ['sometimes', 'boolean'],
+            'config.settings.gift_name' => ['nullable', 'string', 'max:80'],
+            'config.settings.gift_stock' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'config.steps.*.id' => ['required', 'string', 'max:50'],
             'config.steps.*.name' => ['required', 'string', 'max:80'],
             'fields' => ['present', 'array'],
@@ -154,6 +157,9 @@ class FormBuilderController extends Controller
                 'require_agreement' => false,
                 'terms_url' => null,
                 'ask_after_check_in' => false,
+                'gift_enabled' => false,
+                'gift_name' => null,
+                'gift_stock' => null,
             ],
         ];
     }

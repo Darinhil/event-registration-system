@@ -86,6 +86,15 @@
 .ck-modes button { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; color: #5f7286; font-size: .9rem; font-weight: 700; cursor: pointer; }
 .ck-modes button.is-active { background: #fff; color: #087a5e; box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
 .ck-modes button:disabled { opacity: .5; cursor: not-allowed; }
+/* Check-in desk / Gift desk switch, for events that give a gift */
+.ck-desk-kind { display: flex; gap: 6px; margin: 0 0 16px; padding: 5px; border: 1px solid #e3e9f0; border-radius: 14px; background: #f8fafb; }
+.ck-desk-kind button { display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 8px; min-height: 46px; margin: 0; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: #5f7286; font: inherit; font-size: .95rem; font-weight: 750; cursor: pointer; }
+.ck-desk-kind button:not(:disabled):hover { background: #eef3f6; color: #0f1c2e; transform: none; }
+.ck-desk-kind button.is-active { background: #0b7f62; color: #fff; box-shadow: 0 6px 14px -8px rgba(11, 127, 98, .7); }
+.ck-desk-kind button:focus-visible { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
+.ck-desk-kind__count { padding: 1px 8px; border-radius: 999px; background: rgba(15, 28, 46, .08); font-size: .76rem; font-variant-numeric: tabular-nums; }
+.ck-desk-kind button.is-active .ck-desk-kind__count { background: rgba(255, 255, 255, .22); }
+.ck-badge--gift { background: #f3e8ff; color: #6b21a8; }
 .ck-find { display: grid; gap: 8px; }
 .ck-find__row { display: flex; gap: 10px; }
 .ck-input { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; height: 50px; padding: 0 14px; border: 1px solid #cfdbe4; border-radius: 11px; background: #fff; color: #7b8fa2; }

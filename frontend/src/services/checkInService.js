@@ -7,3 +7,5 @@ export const checkIn = (credential, entranceToken, photoConsent) => api.post('/c
   ...(photoConsent === null || photoConsent === undefined ? {} : { photo_consent: photoConsent }),
 })
 export const searchCheckIns = (data) => api.post('/admin/check-ins/search', data)
+export const giveGift = (eventId, credential) => api.post(`/admin/events/${eventId}/gifts`, { credential })
+export const undoGift = (eventId, registrationId) => api.delete(`/admin/events/${eventId}/gifts/${registrationId}`)

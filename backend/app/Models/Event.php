@@ -24,6 +24,16 @@ class Event extends Model
     }
 
     public function registrations(): HasMany { return $this->hasMany(Registration::class); }
+    public function giftHandouts(): HasMany { return $this->hasMany(GiftHandout::class); }
+
+    /** Gift handout settings from the registration form's settings: on or off, the gift's name, and an optional stock (null = no limit). */
+    public function gift(): array
+    {
+        $settings = $this->form_config['settings'] ?? [];
+        $stock = $settings['gift_stock'] ?? null;
+
+        return ['enabled' => (bool) ($settings['gift_enabled'] ?? false), 'name' => trim((string) ($settings['gift_name'] ?? '')) ?: 'Gift', 'stock' => is_numeric($stock) && (int) $stock > 0 ? (int) $stock : null];
+    }
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {

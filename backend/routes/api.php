@@ -15,6 +15,7 @@ use App\Http\Controllers\FinanceBudgetController;
 use App\Http\Controllers\FinanceReportController;
 use App\Http\Controllers\FinanceVoucherController;
 use App\Http\Controllers\FormBuilderController;
+use App\Http\Controllers\GiftController;
 use App\Http\Controllers\OvertimeController;
 use App\Http\Controllers\PersonnelProfileController;
 use App\Http\Controllers\ProcurementController;
@@ -139,6 +140,8 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function (): void
         Route::get('/users', [AdminController::class, 'users']);
         Route::get('/check-ins', [AdminController::class, 'checkIns']);
         Route::get('/events/{event}/check-ins', [AdminController::class, 'eventCheckIns'])->middleware('can:view,event');
+        Route::post('/events/{event}/gifts', [GiftController::class, 'give'])->middleware(['can:view,event', 'throttle:120,1']);
+        Route::delete('/events/{event}/gifts/{registration}', [GiftController::class, 'undo'])->middleware('can:view,event');
         Route::middleware('can:manage-admin-accounts')->group(function (): void {
             Route::get('/training-courses', [AdminTrainingController::class, 'index']);
             Route::post('/training-courses', [AdminTrainingController::class, 'store']);
