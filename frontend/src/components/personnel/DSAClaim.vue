@@ -31,11 +31,20 @@ const validate = () => {
 }
 const submit = () => { if (validate()) request.submit({ ...form, total: total.value }); else request.focusFirstError() }
 const startAnother = () => { Object.assign(form, blank()); request.reset() }
+const printForm = () => {
+  const pageTitle = document.title
+  document.title = ''
+  window.print()
+  document.title = pageTitle
+}
 </script>
 
 <template>
   <div class="lv claim-form-page">
-    <h1 class="claim-page-title">DSA Claim</h1>
+    <div class="claim-page-heading">
+      <h1 class="claim-page-title">DSA Claim</h1>
+      <button type="button" class="claim-print-btn" @click="printForm"><AppIcon name="printer" :size="18" />Print</button>
+    </div>
     <div class="claim-sheet">
       <header class="claim-header">
         <div class="claim-brand">
@@ -202,12 +211,44 @@ const startAnother = () => { Object.assign(form, blank()); request.reset() }
 }
 
 .claim-page-title {
-  margin: 0 0 14px;
+  margin: 0;
   color: #17365f;
   font-family: inherit;
   font-size: 1.6rem;
   font-weight: 700;
   letter-spacing: -0.01em;
+}
+
+.claim-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+
+.claim-print-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 196px;
+  min-height: 54px;
+  padding: 12px 20px;
+  border: 1px solid #d5dde5;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #17365f;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 32, 48, 0.05);
+}
+
+.claim-print-btn:hover {
+  border-color: #9fb0bf;
+  background: #f8fafb;
 }
 
 .claim-sheet {
@@ -580,6 +621,57 @@ const startAnother = () => { Object.assign(form, blank()); request.reset() }
   .detail-total-label {
     grid-column: 1 / -1;
     min-height: 36px;
+  }
+}
+
+@media (max-width: 520px) {
+  .claim-page-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .claim-print-btn {
+    min-width: 150px;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  .claim-form-page,
+  .claim-form-page * {
+    visibility: visible !important;
+  }
+
+  .claim-form-page {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8mm;
+  }
+
+  .claim-page-title,
+  .claim-print-btn,
+  .claim-form-footer,
+  .lv-alert {
+    display: none !important;
+  }
+
+  .claim-page-heading {
+    margin: 0;
+  }
+
+  .claim-sheet {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  @page {
+    margin: 0;
   }
 }
 </style>

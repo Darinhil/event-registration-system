@@ -43,11 +43,20 @@ const validate = () => {
 }
 const submit = () => { if (validate()) request.submit({ ...form, staff_members: form.staff_members.map((member) => ({ ...member })), transportation_methods: [...form.transportation_methods] }); else request.focusFirstError() }
 const startAnother = () => { Object.assign(form, blank()); request.reset() }
+const printForm = () => {
+  const pageTitle = document.title
+  document.title = ''
+  window.print()
+  document.title = pageTitle
+}
 </script>
 
 <template>
   <div class="lv travel-page">
-    <h1 class="travel-page-title">Travel Application</h1>
+    <div class="travel-page-heading">
+      <h1 class="travel-page-title">Travel Application</h1>
+      <button type="button" class="travel-print-btn" @click="printForm"><AppIcon name="printer" :size="18" />Print</button>
+    </div>
     <div class="travel-sheet">
       <header class="travel-header">
         <img class="travel-logo" :src="lleeLogo" alt="Live & Learn Cambodia logo" />
@@ -144,7 +153,9 @@ const startAnother = () => { Object.assign(form, blank()); request.reset() }
           </div>
         </section>
 
-        <RequestFormParts v-model:approver-id="approverId" v-model:attachment="attachment" :approvers="approvers" :errors="errors" />
+        <div class="travel-request-parts">
+          <RequestFormParts v-model:approver-id="approverId" v-model:attachment="attachment" :approvers="approvers" :errors="errors" />
+        </div>
         <footer class="lv-form__foot">
           <span></span>
           <button type="submit" class="lv-btn lv-btn--primary lv-btn--lg" :disabled="saving"><AppIcon name="send" :size="17" />{{ saving ? 'Submitting…' : 'Submit application' }}</button>
@@ -160,12 +171,44 @@ const startAnother = () => { Object.assign(form, blank()); request.reset() }
 }
 
 .travel-page-title {
-  margin: 0 0 14px;
+  margin: 0;
   color: #17365f;
   font-family: inherit;
   font-size: 1.6rem;
   font-weight: 700;
   letter-spacing: -0.01em;
+}
+
+.travel-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+
+.travel-print-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 196px;
+  min-height: 54px;
+  padding: 12px 20px;
+  border: 1px solid #d5dde5;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #17365f;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 32, 48, 0.05);
+}
+
+.travel-print-btn:hover {
+  border-color: #9fb0bf;
+  background: #f8fafb;
 }
 
 .travel-sheet {
@@ -444,6 +487,262 @@ const startAnother = () => { Object.assign(form, blank()); request.reset() }
   .travel-transport-options,
   .travel-signatures {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .travel-page-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .travel-print-btn {
+    min-width: 150px;
+  }
+}
+
+@media print {
+  html,
+  body {
+    width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .travel-page,
+  .travel-page * {
+    visibility: visible !important;
+  }
+
+  .travel-page,
+  .travel-sheet,
+  .travel-header,
+  .travel-form,
+  .travel-form > *,
+  .travel-signature,
+  .travel-request-parts {
+    background-color: #ffffff !important;
+  }
+
+  .travel-page {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6mm;
+  }
+
+  .travel-page-title,
+  .travel-print-btn,
+  .travel-form > .lv-form__foot,
+  .travel-form > .lv-alert {
+    display: none !important;
+  }
+
+  .travel-page-heading {
+    margin: 0;
+  }
+
+  .travel-sheet {
+    width: 86.96%;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    zoom: 1.15;
+  }
+
+  .travel-header {
+    padding: 14px 0;
+  }
+
+  .travel-logo {
+    width: 170px;
+  }
+
+  .travel-title {
+    font-size: 18pt;
+  }
+
+  .travel-title-block {
+    margin-right: 6mm;
+  }
+
+  .travel-title-block p {
+    font-size: 9.5pt;
+  }
+
+  .travel-form {
+    background: #ffffff;
+    font-size: 11pt;
+    line-height: 1.32;
+  }
+
+  .travel-form > .travel-field,
+  .travel-form > .travel-staff-section,
+  .travel-form > .travel-fieldset,
+  .travel-form > .travel-notes,
+  .travel-form > .travel-signatures {
+    padding: 10px 12px;
+  }
+
+  .travel-field {
+    gap: 7px;
+  }
+
+  .travel-section-title {
+    margin-bottom: 9px;
+  }
+
+  .travel-form input:not([type="radio"]):not([type="checkbox"]),
+  .travel-form textarea,
+  .travel-form select {
+    min-height: 32px;
+    padding: 6px 9px;
+    border-radius: 3px;
+    font-size: 11pt;
+  }
+
+  .travel-staff-section {
+    overflow: visible;
+  }
+
+  .travel-staff-grid {
+    width: 100%;
+    min-width: 0;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .travel-staff-head,
+  .travel-staff-row {
+    grid-template-columns: 0.3fr 1.25fr 0.8fr 1.15fr 1.35fr 1.35fr 0.8fr;
+  }
+
+  .travel-staff-head {
+    font-size: 10pt;
+  }
+
+  .travel-staff-head span,
+  .travel-staff-row > * {
+    padding: 7px;
+  }
+
+  .travel-staff-row {
+    min-height: 48px;
+  }
+
+  .travel-staff-row input,
+  .travel-staff-row :deep(input) {
+    min-height: 32px;
+    padding: 6px;
+    font-size: 9.5pt;
+  }
+
+  .travel-staff-row :deep(.date-input input.date-input__text) {
+    padding-right: 22px;
+  }
+
+  .travel-staff-row :deep(.date-input button.date-input__button) {
+    right: 2px;
+    width: 18px;
+    height: 18px;
+  }
+
+  .travel-section-title,
+  .travel-field .lv-label,
+  .travel-fieldset .travel-section-title,
+  .travel-notes,
+  .travel-transport-option {
+    font-size: 11pt;
+  }
+
+  .travel-transport-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px 14px;
+  }
+
+  .travel-transport-option input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+  }
+
+  .travel-notes ul {
+    margin-top: 7px;
+  }
+
+  .travel-signatures {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 14px;
+  }
+
+  .travel-signature {
+    gap: 7px 11px;
+    padding: 12px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .travel-signature h3 {
+    font-size: 11pt;
+  }
+
+  .travel-signature label {
+    font-size: 10pt;
+  }
+
+  .travel-request-parts {
+    display: grid !important;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) !important;
+    align-items: start;
+    gap: 14px;
+    padding: 10px 12px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .travel-request-parts :deep(.lv-field) {
+    min-width: 0;
+    margin: 0;
+    gap: 6px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .travel-request-parts :deep(.lv-label) {
+    margin: 0;
+    font-size: 10pt;
+  }
+
+  .travel-request-parts :deep(.lv-file) {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 9px;
+    padding: 10px;
+  }
+
+  .travel-request-parts :deep(.lv-file__text) {
+    min-width: 0;
+    font-size: 10pt;
+  }
+
+  .travel-request-parts :deep(.lv-btn) {
+    flex: 0 0 auto;
+    min-height: 34px;
+    padding: 6px 10px;
+    font-size: 9.5pt;
+  }
+
+  @page {
+    size: A4 portrait;
+    margin: 0;
   }
 }
 </style>

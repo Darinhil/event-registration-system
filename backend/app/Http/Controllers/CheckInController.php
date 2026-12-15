@@ -67,5 +67,5 @@ class CheckInController extends Controller
         if ($matches->count() === 1) { $registration = $matches->first()->append_form_values(); return response()->json(['data' => ['registration' => (new RegistrationResource($registration))->resolve(), 'suggestions' => []]]); }
         if ($matches->count() > 1) return response()->json(['data' => ['registration' => null, 'suggestions' => $matches->map(fn ($item) => ['id' => $item->id, 'full_name' => $item->full_name, 'registration_code' => $item->registration_code, 'email' => $item->email, 'phone' => $item->phone ?: $item->telephone, 'checked_in_at' => $item->checkIn?->checked_in_at?->toIso8601String()])]]);
         throw ValidationException::withMessages(['query' => 'No registration found for that search.']);
-    }
+    } 
 }

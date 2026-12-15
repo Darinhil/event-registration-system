@@ -30,11 +30,20 @@ const validate = () => {
 }
 const submit = () => { if (validate()) request.submit({ ...form, total: total.value }); else request.focusFirstError() }
 const startAnother = () => { Object.assign(form, blank()); request.reset() }
+const printForm = () => {
+  const pageTitle = document.title
+  document.title = ''
+  window.print()
+  document.title = pageTitle
+}
 </script>
 
 <template>
   <div class="lv tc-page">
-    <h1 class="tc-page-title">Transportation Claims</h1>
+    <div class="tc-page-heading">
+      <h1 class="tc-page-title">Transportation Claims</h1>
+      <button type="button" class="tc-print-btn" @click="printForm"><AppIcon name="printer" :size="18" />Print</button>
+    </div>
     <div class="tc-sheet">
       <header class="tc-header">
         <img class="tc-logo" :src="lleeLogo" alt="Live & Learn Cambodia logo" />
@@ -103,12 +112,44 @@ const startAnother = () => { Object.assign(form, blank()); request.reset() }
 }
 
 .tc-page-title {
-  margin: 0 0 14px;
+  margin: 0;
   color: #17365f;
   font-family: inherit;
   font-size: 1.6rem;
   font-weight: 700;
   letter-spacing: -0.01em;
+}
+
+.tc-page-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+
+.tc-print-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 196px;
+  min-height: 54px;
+  padding: 12px 20px;
+  border: 1px solid #d5dde5;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #17365f;
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 32, 48, 0.05);
+}
+
+.tc-print-btn:hover {
+  border-color: #9fb0bf;
+  background: #f8fafb;
 }
 
 .tc-sheet {
@@ -214,6 +255,52 @@ const startAnother = () => { Object.assign(form, blank()); request.reset() }
   .tc-grid,
   .tc-form .rq-costs {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .tc-page-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tc-print-btn {
+    min-width: 150px;
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  .tc-page,
+  .tc-page * {
+    visibility: visible !important;
+  }
+
+  .tc-page {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12mm;
+  }
+
+  .tc-print-btn,
+  .tc-form > .lv-form__foot,
+  .lv-alert {
+    display: none !important;
+  }
+
+  .tc-sheet {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  @page {
+    margin: 0;
   }
 }
 </style>
