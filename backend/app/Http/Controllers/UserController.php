@@ -237,7 +237,7 @@ class UserController extends Controller
     {
         $data = $request->validate([
             'current_password' => ['required', 'string'],
-            'new_password' => ['required', 'string', 'min:8', 'confirmed'],
+            'new_password' => ['required', 'string', 'confirmed', $request->user()->isStaff() ? \Illuminate\Validation\Rules\Password::min(8)->uncompromised() : 'min:8'],
         ]);
 
         if (!Hash::check($data['current_password'], $request->user()->password)) {

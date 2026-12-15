@@ -165,6 +165,45 @@ const clearFieldError = (key) => { delete passwordErrors[key]; delete passwordEr
 // Hide the success note once the user starts typing again (not when the form clears itself after saving).
 watch(() => ({ ...password }), (value) => { if (passwordDone.value && Object.values(value).some(Boolean)) passwordDone.value = '' })
 
+/* ---------- Signed-in devices (GET /me/sessions) ---------- */
+const sessions = ref([])
+const sessionsLoading = ref(true)
+const sessionsError = ref('')
+const sessionsDone = ref('')
+const signingOut = ref(false)
+const otherDevices = computed(() => sessions.value.filter((session) => !session.current).length)
+const loadSessions = async () => {
+  sessionsLoading.value = true
+  sessionsError.value = ''
+  try {
+    sessions.value = (await api.get('/me/sessions')).data.data || []
+  } catch {
+    sessionsError.value = 'We couldn’t load your devices. Refresh the page to try again.'
+  } finally {
+    sessionsLoading.value = false
+  }
+}
+const signOutOthers = async () => {
+  if (signingOut.value || !otherDevices.value) return
+  signingOut.value = true
+  sessionsDone.value = ''
+  sessionsError.value = ''
+  try {
+    sessionsDone.value = (await api.delete('/me/sessions/others')).data.message
+    await loadSessions()
+  } catch {
+    sessionsError.value = 'The other devices weren’t signed out. Please try again.'
+  } finally {
+    signingOut.value = false
+  }
+}
+const whenFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const lastActive = (iso) => (Date.now() - new Date(iso).getTime() < 5 * 60 * 1000 ? 'Active now' : `Last active ${whenFmt.format(new Date(iso))}`)
+const deviceIcon = (name) => (/iPhone|Android|iPad/.test(name) ? 'phone' : 'layout-grid')
+onMounted(loadSessions)
+// A new password signs the other devices out, so the list changes too.
+watch(passwordDone, (done) => { if (done) loadSessions() })
+
 /* ---------- Don't lose unsaved work ---------- */
 onBeforeRouteLeave(() => (!(selectedPhoto.value || passwordDirty.value) || window.confirm('You have unsaved changes on this page. Leave anyway?')))
 </script>
@@ -276,6 +315,33 @@ onBeforeRouteLeave(() => (!(selectedPhoto.value || passwordDirty.value) || windo
             </div>
           </dl>
           <RouterLink v-if="!isStaff" class="my-btn pf-details__link" to="/me"><AppIcon name="ticket" :size="15" />Go to My information</RouterLink>
+        </section>
+
+        <!-- Signed-in devices -->
+        <section class="pf-card pf-devices" aria-labelledby="pf-devices-title">
+          <header class="pf-card__head">
+            <span class="pf-card__icon" aria-hidden="true"><AppIcon name="shield-check" :size="18" /></span>
+            <div>
+              <h2 id="pf-devices-title">Signed-in devices</h2>
+              <p>Where your account is signed in. If you don’t recognise one, sign the others out and change your password.</p>
+            </div>
+          </header>
+          <p v-if="sessionsDone" class="pf-inline is-ok" role="status"><AppIcon name="check-circle" :size="16" />{{ sessionsDone }}</p>
+          <p v-if="sessionsError" class="pf-inline is-error" role="alert"><AppIcon name="alert-circle" :size="16" />{{ sessionsError }}</p>
+          <p v-if="sessionsLoading" class="pf-devices__empty">Loading…</p>
+          <ul v-else-if="sessions.length" class="pf-devices__list">
+            <li v-for="session in sessions" :key="session.id" :class="{ 'is-current': session.current }">
+              <span class="pf-devices__icon" aria-hidden="true"><AppIcon :name="deviceIcon(session.device)" :size="17" /></span>
+              <span class="pf-devices__text">
+                <strong>{{ session.device }}<span v-if="session.current" class="pf-devices__badge">This device</span></strong>
+                <small>{{ session.current ? 'Active now' : lastActive(session.last_used_at) }} · Signed in {{ whenFmt.format(new Date(session.signed_in_at)) }}</small>
+              </span>
+            </li>
+          </ul>
+          <div class="pf-devices__foot">
+            <button type="button" class="my-btn" :disabled="sessionsLoading || signingOut || !otherDevices" :aria-busy="signingOut" @click="signOutOthers"><AppIcon name="log-out" :size="16" />{{ sessionsLoading ? 'Checking devices…' : signingOut ? 'Signing out…' : otherDevices ? `Sign out of ${otherDevices} other ${otherDevices === 1 ? 'device' : 'devices'}` : 'No other devices signed in' }}</button>
+            <small>Unused sign-ins end by themselves after 30 days.</small>
+          </div>
         </section>
       </div>
     </section>

@@ -11,6 +11,7 @@ use App\Services\RegistrationService;
 use App\Support\Gender;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 
 class AdminController extends Controller
 {
@@ -487,7 +488,8 @@ class AdminController extends Controller
                 if ($existing) $fail($existing->isStaff() ? 'This email already has an admin account.' : 'This email belongs to an attendee account. Use a different work email.');
             }],
             'phone' => ['nullable', 'string', 'max:30', ...$this->phoneRules()],
-            'password' => ['required', 'string', 'min:8'],
+            // Staff accounts reach personal and finance records, so a password known from a public leak is refused.
+            'password' => ['required', 'string', Password::min(8)->uncompromised()],
             'role' => ['required', Rule::in(User::STAFF_ROLES)],
             'must_change_password' => ['sometimes', 'boolean'],
         ]);
@@ -503,7 +505,7 @@ class AdminController extends Controller
             'name' => ['sometimes', 'required', 'string', 'max:100'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:30', ...$this->phoneRules($user)],
             'role' => ['sometimes', 'required', Rule::in(User::STAFF_ROLES)],
-            'password' => ['sometimes', 'nullable', 'string', 'min:8'],
+            'password' => ['sometimes', 'nullable', 'string', Password::min(8)->uncompromised()],
             'must_change_password' => ['sometimes', 'boolean'],
         ]);
         if (array_key_exists('password', $data) && ! $data['password']) unset($data['password']);

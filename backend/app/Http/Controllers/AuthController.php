@@ -49,10 +49,37 @@ class AuthController extends Controller
     public function logout(Request $request): \Illuminate\Http\JsonResponse { $request->user()->currentAccessToken()?->delete(); return response()->json(['message' => 'Logged out.']); }
 
     // Staff tokens can open the admin tools, so they expire after a working day (and the browser signs staff out
-    // after inactivity, frontend/src/utils/idleLogout.js). Attendees stay signed in until they sign out, so the
-    // phone they registered on still opens their pass and checks them in on every event day.
+    // after inactivity, frontend/src/utils/idleLogout.js). Attendees stay signed in while they use the site, so the
+    // phone they registered on still opens their pass on every event day; any sign-in unused for
+    // AppServiceProvider::SIGN_IN_IDLE_DAYS stops working. Each is named after its device for "Signed-in devices".
     private function issueToken(User $user): string
     {
-        return $user->createToken('web', ['*'], $user->isStaff() ? now()->addHours(12) : null)->plainTextToken;
+        return $user->createToken(self::deviceName(request()->userAgent()), ['*'], $user->isStaff() ? now()->addHours(12) : null)->plainTextToken;
+    }
+
+    /** "Chrome on Windows", "Safari on iPhone"… from the browser's user agent; "Web browser" when it can't tell. */
+    public static function deviceName(?string $agent): string
+    {
+        $agent = (string) $agent;
+        $browser = match (true) {
+            str_contains($agent, 'Edg/') => 'Edge',
+            str_contains($agent, 'OPR/') => 'Opera',
+            str_contains($agent, 'SamsungBrowser') => 'Samsung Internet',
+            str_contains($agent, 'Firefox/') => 'Firefox',
+            str_contains($agent, 'Chrome/') || str_contains($agent, 'CriOS/') => 'Chrome',
+            str_contains($agent, 'Safari/') => 'Safari',
+            default => null,
+        };
+        $system = match (true) {
+            str_contains($agent, 'iPhone') => 'iPhone',
+            str_contains($agent, 'iPad') => 'iPad',
+            str_contains($agent, 'Android') => 'Android',
+            str_contains($agent, 'Windows') => 'Windows',
+            str_contains($agent, 'Mac OS X') => 'Mac',
+            str_contains($agent, 'Linux') => 'Linux',
+            default => null,
+        };
+
+        return $browser && $system ? "{$browser} on {$system}" : ($browser ?? $system ?? 'Web browser');
     }
 }

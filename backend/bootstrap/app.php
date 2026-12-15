@@ -21,6 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // the JSON 401 renderer below handles it instead.
         $middleware->redirectGuestsTo(fn () => null);
         $middleware->alias(['password.changed' => \App\Http\Middleware\EnsurePasswordChanged::class]);
+        $middleware->api(prepend: [\App\Http\Middleware\EnsureSafeProductionConfig::class], append: [\App\Http\Middleware\SecurityHeaders::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // This is an API-only backend (the login page lives in the Vue SPA), so

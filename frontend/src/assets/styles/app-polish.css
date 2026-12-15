@@ -337,6 +337,20 @@ div.qr-scanner-area:has(> button.scanner-start) { min-height: 0; padding: 0; bor
 .pf-photo .pf-inline { margin: 4px 0 0; }
 .pf-inline svg { margin-top: 1px; }
 .pf-inline.is-ok { border-color: #bfe8da; background: #f1faf7; color: #065f46; }
+/* Signed-in devices: spans both columns of the profile grid */
+.pf-devices { grid-column: 1 / -1; }
+.pf-devices__list { display: grid; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.pf-devices__list li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid #e3e9f0; border-radius: 12px; background: #fbfcfd; }
+.pf-devices__list li.is-current { border-color: #bfe8da; background: #f1faf7; }
+.pf-devices__icon { display: grid; flex: none; width: 36px; height: 36px; place-items: center; border-radius: 10px; background: #eef3f6; color: #3c5066; }
+.pf-devices__list li.is-current .pf-devices__icon { background: #0b7f62; color: #fff; }
+.pf-devices__text { display: grid; min-width: 0; gap: 2px; }
+.pf-devices__text strong { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #0f1c2e; font-size: .92rem; }
+.pf-devices__text small { color: #5f7286; font-size: .8rem; }
+.pf-devices__badge { padding: 1px 8px; border-radius: 999px; background: #0b7f62; color: #fff; font-size: .7rem; font-weight: 700; }
+.pf-devices__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.pf-devices__foot small { color: #5f7286; font-size: .8rem; }
+.pf-devices__empty { margin: 0 0 16px; color: #5f7286; font-size: .88rem; }
 .pf-inline.is-error { border-color: #f3c1bb; background: #fef6f5; color: #b42318; }
 
 /* Password */

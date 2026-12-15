@@ -17,6 +17,7 @@ use App\Http\Controllers\FinanceVoucherController;
 use App\Http\Controllers\FormBuilderController;
 use App\Http\Controllers\GiftController;
 use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\SessionController;
 use App\Http\Controllers\OvertimeController;
 use App\Http\Controllers\PersonnelProfileController;
 use App\Http\Controllers\ProcurementController;
@@ -40,6 +41,8 @@ Route::get('/settings', [SystemSettingsController::class, 'show']);
 Route::middleware(['auth:sanctum', 'password.changed'])->group(function (): void {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/me', [UserController::class, 'show']);
+    Route::get('/me/sessions', [SessionController::class, 'index']);
+    Route::delete('/me/sessions/others', [SessionController::class, 'destroyOthers'])->middleware('throttle:10,1');
     Route::get('/me/profile-photo', [UserController::class, 'profilePhoto']);
     Route::post('/me/profile', [UserController::class, 'updateProfile']);
     Route::patch('/me/password', [UserController::class, 'updatePassword'])->middleware('throttle:10,1');
