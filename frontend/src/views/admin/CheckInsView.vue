@@ -46,6 +46,8 @@ const checkedInCount = computed(() => Number(summary.value?.checked_in || 0))
 const remainingCount = computed(() => Number(summary.value?.remaining ?? Math.max(registeredCount.value - checkedInCount.value, 0)))
 const checkInRate = computed(() => percentOf(checkedInCount.value, registeredCount.value) ?? 0)
 const recentCheckIns = computed(() => desk.value?.check_ins || [])
+const logInfo = computed(() => desk.value?.log || null)
+const logTotal = computed(() => Number(logInfo.value?.total ?? recentCheckIns.value.length))
 const showAllRecent = ref(false)
 const visibleRecent = computed(() => showAllRecent.value ? recentCheckIns.value : recentCheckIns.value.slice(0, 6))
 
@@ -88,6 +90,63 @@ const loadDesk = async ({ silent = false } = {}) => {
     if (ticket === deskRequest) deskLoading.value = false
   }
 }
+
+// ----- Live desk: the log arrives 50 at a time; new check-ins (from any desk) are fetched every few seconds -----
+const LIVE_MS = 5000
+const deskParams = () => (deskDate.value ? { date: deskDate.value } : {})
+const byNewest = (a, b) => new Date(b.checked_in_at) - new Date(a.checked_in_at) || b.id - a.id
+let refreshing = false
+const refreshDesk = async () => {
+  const eventId = selectedEventId.value
+  if (!eventId || !desk.value || refreshing) return
+  refreshing = true
+  const ticket = deskRequest
+  try {
+    const newest = recentCheckIns.value.reduce((max, item) => Math.max(max, item.id), 0)
+    const { data } = await getEventCheckInSummary(eventId, { ...deskParams(), after_id: newest })
+    if (ticket !== deskRequest || !desk.value) return
+    const fresh = data.data
+    const known = new Set(recentCheckIns.value.map((item) => item.id))
+    const added = fresh.check_ins.filter((item) => !known.has(item.id))
+    // Counts and settings come fresh; the log keeps what is already loaded, with the newcomers on top.
+    desk.value = { ...fresh, check_ins: [...added, ...recentCheckIns.value].sort(byNewest), log: { ...fresh.log, has_more: desk.value.log?.has_more ?? false } }
+  } catch { /* the next refresh tries again */ } finally {
+    refreshing = false
+  }
+}
+const loadingOlder = ref(false)
+const olderError = ref('')
+const loadOlder = async () => {
+  const oldest = recentCheckIns.value.at(-1)
+  if (!oldest || loadingOlder.value) return
+  loadingOlder.value = true
+  olderError.value = ''
+  const ticket = deskRequest
+  try {
+    const { data } = await getEventCheckInSummary(selectedEventId.value, { ...deskParams(), before_at: oldest.checked_in_at, before_id: oldest.id })
+    if (ticket !== deskRequest || !desk.value) return
+    const known = new Set(recentCheckIns.value.map((item) => item.id))
+    desk.value = { ...desk.value, check_ins: [...recentCheckIns.value, ...data.data.check_ins.filter((item) => !known.has(item.id))], log: { ...desk.value.log, has_more: data.data.log.has_more } }
+  } catch {
+    olderError.value = 'Older check-ins didn’t load. Please try again.'
+  } finally {
+    loadingOlder.value = false
+  }
+}
+// One person's rows in the log, changed in place (a gift given or undone at this desk).
+const patchLog = (registrationId, fields) => {
+  if (desk.value) desk.value = { ...desk.value, check_ins: recentCheckIns.value.map((item) => (item.registration_id === registrationId ? { ...item, ...fields } : item)) }
+}
+let liveTimer
+const onVisible = () => { if (!document.hidden) refreshDesk() }
+onMounted(() => {
+  liveTimer = setInterval(() => { if (!document.hidden) refreshDesk() }, LIVE_MS)
+  document.addEventListener('visibilitychange', onVisible)
+})
+onBeforeUnmount(() => {
+  clearInterval(liveTimer)
+  document.removeEventListener('visibilitychange', onVisible)
+})
 
 watch(selectedEventId, (id, previous) => {
   if (!id) return
@@ -295,7 +354,7 @@ const confirmCheckIn = async () => {
     confirming.value = false
     searchQuery.value = ''
     manualCode.value = ''
-    await loadDesk({ silent: true })
+    await refreshDesk()
     await nextTick()
     nextButton.value?.focus()
   } catch (error) {
@@ -303,7 +362,7 @@ const confirmCheckIn = async () => {
       // Most likely checked in at another desk a moment ago: show the real state.
       lookupError.value = { title: 'Already checked in', message: store.error || 'This registration is already checked in.' }
       try { attendee.value = await store.lookup(credential) } catch { /* keep the previous card */ }
-      loadDesk({ silent: true })
+      refreshDesk()
     } else {
       lookupError.value = describeError(error, 'Check-in failed')
       lookupError.value.title = 'Check-in not saved'
@@ -354,7 +413,7 @@ const giveGiftNow = async () => {
     attendee.value = { ...item, gift: { ...item.gift, ...data.data } }
     giftSuccess.value = { name: item.full_name || 'Attendee', at: data.data.given_at }
     if (desk.value) desk.value = { ...desk.value, gifts: data.summary }
-    loadDesk({ silent: true })
+    patchLog(item.id, { gift_given_at: data.data.given_at, gift_given_by: data.data.given_by })
     await nextTick()
     nextButton.value?.focus()
   } catch (error) {
@@ -362,7 +421,8 @@ const giveGiftNow = async () => {
       // Most likely given at another desk a moment ago: show who gave it.
       lookupError.value = { title: 'Gift not given', message: giftError(error) }
       try { attendee.value = await store.lookup(credential) } catch { /* keep the previous card */ }
-      loadDesk({ silent: true })
+      if (attendee.value?.gift?.given_at) patchLog(attendee.value.id, { gift_given_at: attendee.value.gift.given_at, gift_given_by: attendee.value.gift.given_by })
+      refreshDesk()
     } else {
       lookupError.value = describeError(error, 'Gift not saved')
       lookupError.value.title = 'Gift not saved'
@@ -382,7 +442,7 @@ const undoGiftNow = async () => {
     attendee.value = { ...item, gift: { ...item.gift, given_at: null, given_by: null } }
     giftSuccess.value = null
     if (desk.value) desk.value = { ...desk.value, gifts: data.summary }
-    loadDesk({ silent: true })
+    patchLog(item.id, { gift_given_at: null, gift_given_by: null })
   } catch (error) {
     lookupError.value = { title: 'Gift not undone', message: giftError(error) }
   } finally {
@@ -461,9 +521,23 @@ const regenerate = async () => {
 }
 
 // ----- Log export -----
-const exportLog = () => {
+const exporting = ref(false)
+const exportError = ref('')
+const exportLog = async () => {
+  if (exporting.value || !selectedEventId.value) return
+  exporting.value = true
+  exportError.value = ''
+  let items
+  try {
+    items = (await getEventCheckInSummary(selectedEventId.value, { ...deskParams(), full: 1 })).data.data.check_ins
+  } catch {
+    exportError.value = 'The export couldn’t be created. Please try again.'
+    return
+  } finally {
+    exporting.value = false
+  }
   const header = ['Attendee', 'Registration code', 'Day', 'Email', 'Phone', 'Photo/Media', ...(gifts.value || afterCheckIn.value?.enabled ? ['Gift received'] : []), 'Check-in date', 'Check-in time', 'Checked in by']
-  const rows = recentCheckIns.value.map((item) => [item.name, item.registration_code, item.day_number ? `Day ${item.day_number} (${item.attendance_date})` : item.attendance_date || '', item.email, item.phone, item.photo_consent ? 'Yes' : 'No', ...(gifts.value || afterCheckIn.value?.enabled ? [giftLabel(item)] : []), checkInParts(item.checked_in_at).date, checkInParts(item.checked_in_at).time, item.checked_in_by])
+  const rows = items.map((item) => [item.name, item.registration_code, item.day_number ? `Day ${item.day_number} (${item.attendance_date})` : item.attendance_date || '', item.email, item.phone, item.photo_consent ? 'Yes' : 'No', ...(gifts.value || afterCheckIn.value?.enabled ? [giftLabel(item)] : []), checkInParts(item.checked_in_at).date, checkInParts(item.checked_in_at).time, item.checked_in_by])
   const blob = new Blob(['﻿' + toCsv(header, rows)], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -821,9 +895,13 @@ onBeforeUnmount(() => { cameraOn.value = false })
       <!-- Recent check-ins -->
       <section class="ck-card ck-log" aria-labelledby="ck-log-title">
         <header>
-          <h2 id="ck-log-title">Recent check-ins</h2>
-          <button type="button" class="ck-btn ck-btn--ghost ck-btn--sm" :disabled="!recentCheckIns.length" @click="exportLog"><AppIcon name="download" :size="16" />Export</button>
+          <div>
+            <h2 id="ck-log-title">Recent check-ins<span v-if="logTotal" class="ck-log__count">{{ logTotal.toLocaleString() }}</span></h2>
+            <p class="ck-log__live"><i aria-hidden="true" />Updates by itself every few seconds</p>
+          </div>
+          <button type="button" class="ck-btn ck-btn--ghost ck-btn--sm" :disabled="!recentCheckIns.length || exporting" :aria-busy="exporting" @click="exportLog"><AppIcon name="download" :size="16" />{{ exporting ? 'Exporting…' : 'Export' }}</button>
         </header>
+        <p v-if="exportError" class="ck-alert ck-alert--error" role="alert"><AppIcon name="alert-circle" :size="18" /><span>{{ exportError }}</span></p>
         <p v-if="deskLoading" class="ck-muted">Loading…</p>
         <p v-else-if="!recentCheckIns.length" class="ck-muted">No one has checked in to this event yet.</p>
         <ul v-else>
@@ -841,8 +919,10 @@ onBeforeUnmount(() => { cameraOn.value = false })
             <time :datetime="item.checked_in_at">{{ shortTime(item.checked_in_at) }}</time>
           </li>
         </ul>
+        <p v-if="olderError" class="ck-alert ck-alert--error" role="alert"><AppIcon name="alert-circle" :size="18" /><span>{{ olderError }}</span></p>
         <div class="ck-log__foot">
-          <button v-if="recentCheckIns.length > 6" type="button" class="ck-link" @click="showAllRecent = !showAllRecent">{{ showAllRecent ? 'Show fewer' : `Show all ${recentCheckIns.length}` }}</button>
+          <button v-if="recentCheckIns.length > 6" type="button" class="ck-link" @click="showAllRecent = !showAllRecent">{{ showAllRecent ? 'Show fewer' : logInfo?.has_more ? 'Show more' : `Show all ${recentCheckIns.length}` }}</button>
+          <button v-if="showAllRecent && logInfo?.has_more" type="button" class="ck-link" :disabled="loadingOlder" @click="loadOlder">{{ loadingOlder ? 'Loading…' : `Load older check-ins (${(logTotal - recentCheckIns.length).toLocaleString()} more)` }}</button>
           <RouterLink v-if="selectedEventId" :to="{ path: '/admin/users', query: { event: selectedEventId } }" class="ck-link">Full registrant list<AppIcon name="arrow-up-right" :size="15" /></RouterLink>
         </div>
       </section>

@@ -406,48 +406,49 @@ class AdminController extends Controller
     }
     public function checkIns(\Illuminate\Http\Request $request) { return CheckIn::query()->whereHas('registration.event', fn ($q) => $q->visibleTo($request->user()))->with(['registration:id,user_id,event_id,registration_code,full_name,email,phone', 'registration.user:id,name,email,phone', 'staff:id,name,email'])->latest('checked_in_at')->latest('id')->paginate(min(max((int) $request->query('per_page', 25), 1), 100)); }
 
+    /** Check-ins the desk log shows at a time; "Load older" fetches the next ones. */
+    private const DESK_LOG_PAGE = 50;
+
     /**
      * Per-event check-in log + summary for the live check-in desk. Everyone registered is expected
      * every day, so the desk works one day at a time: today while the event is on (the day a
      * check-in counts for), otherwise its last day. "all" shows every day together.
+     *
+     * Totals are counted by the database and the log comes a page at a time, so the desk stays fast
+     * for thousands of attendees. `after_id` returns only check-ins newer than the ones the desk has
+     * (its live refresh); `before_at` + `before_id` the page after the oldest one it shows; `full`
+     * every check-in of the day, for the export.
      */
     public function eventCheckIns(\Illuminate\Http\Request $request, Event $event): \Illuminate\Http\JsonResponse
     {
-        $request->validate(['date' => ['nullable', 'regex:/^(all|\d{4}-\d{2}-\d{2})$/']]);
+        $data = $request->validate([
+            'date' => ['nullable', 'regex:/^(all|\d{4}-\d{2}-\d{2})$/'],
+            'after_id' => ['nullable', 'integer', 'min:0'],
+            'before_at' => ['nullable', 'date', 'required_with:before_id'],
+            'before_id' => ['nullable', 'integer', 'min:1', 'required_with:before_at'],
+            'full' => ['sometimes', 'boolean'],
+        ]);
         $days = $event->days();
-        $date = $request->query('date') ?: ($event->checkInDay() ?? (end($days) ?: null));
+        $date = $data['date'] ?? null ?: ($event->checkInDay() ?? (end($days) ?: null));
         if ($date === 'all') $date = null;
-        $onDay = fn (CheckIn $checkIn) => ! $date || $checkIn->attendanceDay() === $date;
 
-        $registrations = $event->registrations()
-            ->with(['user:id,name,email,phone,profile_photo', 'checkIns.staff:id,name', 'giftHandout.giver:id,name'])
-            ->when($request->boolean('checked_in'), fn ($query) => $query->whereHas('checkIns', fn ($q) => $q->when($date, fn ($q) => $q->where('attendance_date', $date))))
-            ->latest()
-            ->get();
-
-        $checkIns = $registrations->flatMap(fn (Registration $registration) => $registration->checkIns->filter($onDay)
-            ->map(fn (CheckIn $checkIn) => [
-                'id' => $checkIn->id,
-                'checked_in_at' => $checkIn->checked_in_at?->toIso8601String(),
-                'attendance_date' => $checkIn->attendanceDay(),
-                'day_number' => $event->dayNumber((string) $checkIn->attendanceDay()),
-                'registration_id' => $registration->id,
-                'registration_code' => $registration->registration_code,
-                'name' => $registration->full_name ?: $registration->user?->name,
-                'email' => $registration->email ?: $registration->user?->email,
-                'phone' => $registration->phone ?: $registration->user?->phone,
-                'photo_consent' => (bool) $registration->photo_consent,
-                'gift_received' => $registration->gift_received,
-                'answered_after_check_in' => $registration->after_check_in_answered_at !== null,
-                'gift_given_at' => $registration->giftHandout?->given_at?->toIso8601String(),
-                'gift_given_by' => $registration->giftHandout?->giver?->name,
-                'checked_in_by' => $checkIn->staff?->name,
-            ]))
-            ->sortByDesc('checked_in_at')
-            ->values();
-
+        $registrations = $event->registrations();
+        $checkInsOfDay = fn () => CheckIn::query()->whereIn('registration_id', $event->registrations()->select('id'))->when($date, fn ($query) => $query->where('attendance_date', $date));
         $total = $registrations->count();
-        $checkedIn = $registrations->filter(fn (Registration $registration) => $registration->checkIns->contains($onDay))->count();
+        $checkedIn = $checkInsOfDay()->distinct()->count('registration_id');
+
+        $log = $checkInsOfDay()
+            ->with(['registration:id,user_id,registration_code,full_name,email,phone,photo_consent,gift_received,after_check_in_answered_at', 'registration.user:id,name,email,phone', 'registration.giftHandout.giver:id,name', 'staff:id,name'])
+            ->orderByDesc('checked_in_at')->orderByDesc('id');
+        if (isset($data['after_id'])) {
+            $log->where('id', '>', $data['after_id']);
+        } elseif (isset($data['before_at'])) {
+            $at = \Illuminate\Support\Carbon::parse($data['before_at']);
+            $log->where(fn ($query) => $query->where('checked_in_at', '<', $at)->orWhere(fn ($same) => $same->where('checked_in_at', $at)->where('id', '<', $data['before_id'])));
+        }
+        $full = $request->boolean('full');
+        $rows = $full ? $log->limit(20000)->get() : $log->limit(self::DESK_LOG_PAGE + 1)->get();
+        $hasMore = ! $full && ! isset($data['after_id']) && $rows->count() > self::DESK_LOG_PAGE;
 
         return response()->json(['data' => [
             'event' => ['id' => $event->id, 'name' => $event->name, 'starts_at' => $event->starts_at?->toIso8601String(), 'location' => $event->location, 'capacity' => $event->capacity, 'check_in_qr_token' => $event->checkInQrToken()],
@@ -456,20 +457,38 @@ class AdminController extends Controller
             // Answers attendees gave on their pass after checking in, for events that ask.
             'after_check_in' => [
                 'enabled' => (bool) ($event->form_config['settings']['ask_after_check_in'] ?? false),
-                'answered' => $registrations->whereNotNull('after_check_in_answered_at')->count(),
-                'photos_yes' => $registrations->whereNotNull('after_check_in_answered_at')->where('photo_consent', true)->count(),
-                'gift_yes' => $registrations->where('gift_received', true)->count(),
+                'answered' => (clone $registrations)->whereNotNull('after_check_in_answered_at')->count(),
+                'photos_yes' => (clone $registrations)->whereNotNull('after_check_in_answered_at')->where('photo_consent', true)->count(),
+                'gift_yes' => (clone $registrations)->where('gift_received', true)->count(),
             ],
             'date' => $date,
             'days' => $this->eventDays($event, $total, $this->presentByEventDay([$event->id])[$event->id] ?? []),
-            'check_ins' => $checkIns,
-            'recent_registrations' => $registrations->take(8)->map(fn (Registration $registration) => [
-                'id' => $registration->id,
-                'name' => $registration->full_name ?: $registration->user?->name,
-                'email' => $registration->email ?: $registration->user?->email,
-                'checked_in_at' => $registration->checkIns->first($onDay)?->checked_in_at?->toIso8601String(),
-            ]),
+            'check_ins' => $rows->take($full ? $rows->count() : self::DESK_LOG_PAGE)->map(fn (CheckIn $checkIn) => $this->presentDeskCheckIn($checkIn, $event))->values(),
+            'log' => ['total' => $checkInsOfDay()->count(), 'has_more' => $hasMore, 'page_size' => self::DESK_LOG_PAGE],
         ]]);
+    }
+
+    private function presentDeskCheckIn(CheckIn $checkIn, Event $event): array
+    {
+        $registration = $checkIn->registration;
+
+        return [
+            'id' => $checkIn->id,
+            'checked_in_at' => $checkIn->checked_in_at?->toIso8601String(),
+            'attendance_date' => $checkIn->attendanceDay(),
+            'day_number' => $event->dayNumber((string) $checkIn->attendanceDay()),
+            'registration_id' => $registration->id,
+            'registration_code' => $registration->registration_code,
+            'name' => $registration->full_name ?: $registration->user?->name,
+            'email' => $registration->email ?: $registration->user?->email,
+            'phone' => $registration->phone ?: $registration->user?->phone,
+            'photo_consent' => (bool) $registration->photo_consent,
+            'gift_received' => $registration->gift_received,
+            'answered_after_check_in' => $registration->after_check_in_answered_at !== null,
+            'gift_given_at' => $registration->giftHandout?->given_at?->toIso8601String(),
+            'gift_given_by' => $registration->giftHandout?->giver?->name,
+            'checked_in_by' => $checkIn->staff?->name,
+        ];
     }
 
     public function adminAccounts(): JsonResponse

@@ -95,6 +95,11 @@
 .ck-desk-kind__count { padding: 1px 8px; border-radius: 999px; background: rgba(15, 28, 46, .08); font-size: .76rem; font-variant-numeric: tabular-nums; }
 .ck-desk-kind button.is-active .ck-desk-kind__count { background: rgba(255, 255, 255, .22); }
 .ck-badge--gift { background: #f3e8ff; color: #6b21a8; }
+.ck-log__count { margin-left: 8px; padding: 1px 9px; border-radius: 999px; background: #eef2f6; color: #3c5066; font-size: .78rem; font-weight: 700; vertical-align: middle; font-variant-numeric: tabular-nums; }
+.ck-log__live { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; color: #5f7286; font-size: .76rem; }
+.ck-log__live i { width: 7px; height: 7px; border-radius: 50%; background: #10b981; animation: ck-live 1.8s ease-in-out infinite; }
+@keyframes ck-live { 0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, .45); } 50% { box-shadow: 0 0 0 4px rgba(16, 185, 129, 0); } }
+@media (prefers-reduced-motion: reduce) { .ck-log__live i { animation: none; } }
 .ck-find { display: grid; gap: 8px; }
 .ck-find__row { display: flex; gap: 10px; }
 .ck-input { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; height: 50px; padding: 0 14px; border: 1px solid #cfdbe4; border-radius: 11px; background: #fff; color: #7b8fa2; }

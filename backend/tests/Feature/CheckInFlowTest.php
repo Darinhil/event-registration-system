@@ -134,7 +134,7 @@ class CheckInFlowTest extends TestCase
         $this->assertSame(1, $payload['summary']['checked_in']);
         $this->assertSame(0, $payload['summary']['remaining']);
         $this->assertSame('Sokha Leng', $payload['check_ins'][0]['name']);
-        $this->assertSame('Sokha Leng', $payload['recent_registrations'][0]['name']);
+        $this->assertSame(['total' => 1, 'has_more' => false, 'page_size' => 50], $payload['log']);
     }
 
     public function test_attendee_self_check_in_requires_scanning_the_entrance_qr(): void
