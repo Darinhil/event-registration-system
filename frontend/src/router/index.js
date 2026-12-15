@@ -27,6 +27,7 @@ const AdminProfileView = () => import('../views/admin/AdminProfileView.vue')
 const PersonnelProfileView = () => import('../views/admin/PersonnelProfileView.vue')
 const ReportsView = () => import('../views/admin/ReportsView.vue')
 const AdminAccountsView = () => import('../views/admin/AdminAccountsView.vue')
+const ActivityView = () => import('../views/admin/ActivityView.vue')
 const SystemSettingsView = () => import('../views/admin/SystemSettingsView.vue')
 const SetPasswordView = () => import('../views/admin/SetPasswordView.vue')
 
@@ -66,6 +67,7 @@ const router = createRouter({
     { path: '/admin/reports', component: ReportsView, meta: eventStaff },
     { path: '/admin/personnel-profile', component: PersonnelProfileView, meta: staff },
     { path: '/admin/admin-accounts', component: AdminAccountsView, meta: { ...staff, adminOnly: true } },
+    { path: '/admin/activity', component: ActivityView, meta: { ...staff, adminOnly: true } },
     { path: '/admin/settings', component: SystemSettingsView, meta: { ...staff, adminOnly: true } },
     { path: '/admin/profile', component: AdminProfileView, meta: staff },
     { path: SET_PASSWORD, component: SetPasswordView, meta: staff },

@@ -245,6 +245,7 @@ class UserController extends Controller
         }
 
         $request->user()->update(['password' => $data['new_password'], 'must_change_password' => false]);
+        \App\Models\ActivityLog::record('account.password_changed', $request->user(), [], $request->user()->name);
         // Other devices must sign in again; this one stays signed in.
         $request->user()->tokens()->whereKeyNot($request->user()->currentAccessToken()?->getKey())->delete();
 

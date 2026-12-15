@@ -107,6 +107,7 @@ class FinanceVoucherController extends Controller
 
             return $record->fresh();
         });
+        \App\Models\ActivityLog::record('finance_voucher.'.$data['action'], $voucher, ['status' => $voucher->payload['workflowStatus'] ?? null], $voucher->voucher_number ?: 'Voucher #'.$voucher->id);
 
         return response()->json(['data' => $this->present($voucher, $user, true)]);
     }

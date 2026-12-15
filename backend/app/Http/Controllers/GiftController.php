@@ -40,6 +40,7 @@ class GiftController extends Controller
             throw $refuse($this->alreadyGiven($registration->giftHandout()->with('giver:id,name')->first()));
         }
         $handout->setRelation('giver', $request->user());
+        \App\Models\ActivityLog::record('gift.given', $registration, ['event' => $event->name, 'gift' => $gift['name']], $registration->full_name ?: $registration->registration_code);
 
         return response()->json(['message' => 'Gift given.', 'data' => $handout->present(), 'summary' => $this->summary($event)], 201);
     }
@@ -51,6 +52,7 @@ class GiftController extends Controller
         abort_unless($handout, 404, 'No gift was recorded for this person.');
         abort_unless($handout->canBeUndoneBy($request->user()), 403, 'A gift can only be undone within '.GiftHandout::UNDO_MINUTES.' minutes. Ask a Master Admin.');
         $handout->delete();
+        \App\Models\ActivityLog::record('gift.undone', $registration, ['event' => $event->name, 'given_at' => $handout->given_at->toIso8601String()], $registration->full_name ?: $registration->registration_code);
 
         return response()->json(['message' => 'Gift undone.', 'summary' => $this->summary($event)]);
     }

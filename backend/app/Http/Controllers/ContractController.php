@@ -39,6 +39,7 @@ class ContractController extends Controller
         $contract = new StaffContract([...collect($data)->except('file')->all(), 'created_by' => $request->user()->id]);
         $this->attachFile($contract, $request);
         $contract->save();
+        \App\Models\ActivityLog::record('contract.created', $contract, ['position' => $contract->position, 'start_date' => $data['start_date'], 'end_date' => $data['end_date'] ?? null], $owner->name);
 
         return response()->json(['data' => $this->present($contract)], 201);
     }
@@ -53,6 +54,7 @@ class ContractController extends Controller
         if ($request->hasFile('file')) $this->attachFile($contract, $request);
         elseif ($request->boolean('remove_file')) $this->deleteFile($contract);
         $contract->save();
+        \App\Models\ActivityLog::record('contract.updated', $contract, \App\Models\ActivityLog::diff($contract, ['contract_type', 'position', 'department', 'start_date', 'end_date', 'salary', 'currency', 'file_name']), $contract->user?->name);
 
         return response()->json(['data' => $this->present($contract)]);
     }
@@ -61,6 +63,7 @@ class ContractController extends Controller
     {
         $this->deleteFile($contract);
         $contract->delete();
+        \App\Models\ActivityLog::record('contract.deleted', $contract, ['position' => $contract->position], $contract->user?->name);
         return response()->json(['message' => 'Contract deleted.']);
     }
 

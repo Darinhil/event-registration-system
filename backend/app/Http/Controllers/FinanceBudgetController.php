@@ -57,6 +57,7 @@ class FinanceBudgetController extends Controller
         };
         abort_if($next === null, 422, 'This workflow action is not available at the current stage.');
         $budget->update(['workflow_status' => $next]);
+        \App\Models\ActivityLog::record('finance_budget.'.$data['action'], $budget, ['status' => $next], $budget->budget_number ?: 'Budget #'.$budget->id);
 
         return response()->json(['data' => $budget->fresh()]);
     }

@@ -346,6 +346,7 @@ class AdminController extends Controller
         $data = $request->validated();
         abort_unless((int) $data['event_id'] === (int) $event->id, 403, 'This registration does not belong to that event.');
         $registrations->update($registration, $data);
+        \App\Models\ActivityLog::record('registrant.updated', $registration, ['event' => $event->name], $registration->full_name ?: $registration->registration_code);
 
         return response()->json(['message' => 'Registrant updated successfully.']);
     }
@@ -354,7 +355,9 @@ class AdminController extends Controller
     {
         abort_unless((int) $registration->event_id === (int) $event->id, 404);
 
+        $label = $registration->full_name ?: $registration->registration_code;
         $registration->delete();
+        \App\Models\ActivityLog::record('registrant.deleted', $registration, ['event' => $event->name, 'registration_code' => $registration->registration_code], $label);
 
         return response()->json(['message' => 'Registrant deleted successfully.']);
     }
@@ -489,6 +492,7 @@ class AdminController extends Controller
             'must_change_password' => ['sometimes', 'boolean'],
         ]);
         $user = User::create([...$data, 'name' => trim($data['name']), 'must_change_password' => $data['must_change_password'] ?? true]);
+        \App\Models\ActivityLog::record('account.created', $user, ['email' => $user->email, 'role' => $user->role], $user->name);
         return response()->json(['data' => $this->presentAccount($user)], 201);
     }
 
@@ -510,6 +514,10 @@ class AdminController extends Controller
         // A password set by an admin is one the admin knows, so by default the person must replace it.
         if (isset($data['password']) && ! isset($data['must_change_password'])) $data['must_change_password'] = true;
         $user->update($data);
+        $changes = \App\Models\ActivityLog::diff($user, ['name', 'phone', 'role']);
+        if (isset($changes['role'])) \App\Models\ActivityLog::record('account.role_changed', $user, ['role' => $changes['role']], $user->name);
+        if ($rest = array_diff_key($changes, ['role' => true])) \App\Models\ActivityLog::record('account.updated', $user, $rest, $user->name);
+        if (isset($data['password'])) \App\Models\ActivityLog::record('account.password_reset', $user, ['must_change_password' => (bool) $data['must_change_password']], $user->name);
         // A reset password must lock out whoever had the old one.
         if (isset($data['password'])) $user->tokens()->delete();
         return response()->json(['data' => $this->presentAccount($user->fresh())]);
@@ -536,6 +544,7 @@ class AdminController extends Controller
         abort_if($request->user()->is($user), 422, 'You cannot delete your own account.');
         $user->tokens()->delete();
         $user->delete();
+        \App\Models\ActivityLog::record('account.deleted', $user, ['email' => $user->email, 'role' => $user->role], $user->name);
         return response()->json(['message' => 'Admin account deleted.']);
     }
 }

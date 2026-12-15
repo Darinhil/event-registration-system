@@ -81,12 +81,14 @@ class EventController extends Controller
     {
         abort_unless($event->status === 'published', 422, 'Only a published event can be closed.');
         $event->update(['status' => 'closed']);
+        \App\Models\ActivityLog::record('event.closed', $event, [], $event->name);
         return response()->json(['data' => $event->fresh()]);
     }
     public function cancel(Event $event)
     {
         abort_if(in_array($event->status, ['draft', 'cancelled'], true), 422, 'Only a published or closed event can be cancelled.');
         $event->update(['status' => 'cancelled']);
+        \App\Models\ActivityLog::record('event.cancelled', $event, [], $event->name);
         return response()->json(['data' => $event->fresh()]);
     }
     public function destroy(Event $event)
@@ -99,6 +101,7 @@ class EventController extends Controller
             }
             $event->formFields()->delete();
             $event->delete();
+            \App\Models\ActivityLog::record('event.deleted', $event, ['registrations' => $registrationIds->count()], $event->name);
         });
 
         return response()->json(['message' => 'Event and all related registrations deleted.']);

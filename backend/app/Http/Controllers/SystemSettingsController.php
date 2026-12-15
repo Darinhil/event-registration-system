@@ -43,9 +43,14 @@ class SystemSettingsController extends Controller
             'registration_notice' => ['nullable', 'string', 'max:1000'],
             'maintenance_mode' => ['boolean'],
         ]);
+        $before = self::values();
         foreach (self::DEFAULTS as $key => $default) {
             SystemSetting::updateOrCreate(['key' => $key], ['value' => ['value' => $data[$key] ?? $default]]);
         }
+        $after = self::values();
+        $changes = collect($after)->filter(fn ($value, string $key) => $value !== ($before[$key] ?? null))
+            ->map(fn ($value, string $key) => ['from' => $before[$key] ?? null, 'to' => $value])->all();
+        if ($changes) \App\Models\ActivityLog::record('settings.updated', null, $changes, 'System settings');
         return $this->show();
     }
 }

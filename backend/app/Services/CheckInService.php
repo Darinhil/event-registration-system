@@ -83,6 +83,7 @@ class CheckInService
                     'status' => 'checked_in',
                     ...($photoConsent === null ? [] : ['photo_consent' => $photoConsent]),
                 ]);
+                \App\Models\ActivityLog::record('check_in.created', $registration, ['event' => $registration->event?->name, 'day' => $day, 'self_check_in' => $user->id === $registration->user_id], $registration->full_name ?: $registration->registration_code, $user);
 
                 return $checkIn;
             });

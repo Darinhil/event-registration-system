@@ -400,6 +400,7 @@ onMounted(load)
                   <div v-else class="aa-actions">
                     <button type="button" class="aa-btn aa-btn--quiet" :aria-label="`View ${account.name}’s personnel profile`" @click="openDialog({ type: 'profile', account }, $event.currentTarget)"><AppIcon name="eye" :size="15" /><span>Profile</span></button>
                     <button type="button" class="aa-btn aa-btn--quiet" :aria-label="`Edit ${account.name}’s account`" @click="openDialog({ type: 'edit', account }, $event.currentTarget)"><AppIcon name="user" :size="15" /><span>Edit</span></button>
+                    <RouterLink :to="{ path: '/admin/activity', query: { person: account.id } }" class="aa-btn aa-btn--quiet" :aria-label="`${account.name}’s activity history`"><AppIcon name="activity" :size="15" /><span>History</span></RouterLink>
                     <button type="button" class="aa-btn aa-btn--quiet" :aria-label="`Change role for ${account.name}`" @click="openDialog({ type: 'role', account }, $event.currentTarget)"><AppIcon name="pen" :size="15" /><span>Role</span></button>
                     <button type="button" class="aa-btn aa-btn--quiet aa-btn--danger" :aria-label="`Delete ${account.name}’s account`" @click="openDialog({ type: 'delete', account }, $event.currentTarget)"><AppIcon name="trash" :size="15" /><span>Delete</span></button>
                   </div>
@@ -675,7 +676,7 @@ onMounted(load)
 }
 
 /* Buttons */
-.aa-btn { display: inline-flex; min-width: 0; min-height: 40px; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 0 16px; border: 1px solid transparent; border-radius: 9px; background: transparent; box-shadow: none; font: inherit; font-size: .86rem; font-weight: 650; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+.aa-btn { display: inline-flex; min-width: 0; text-decoration: none; min-height: 40px; align-items: center; justify-content: center; gap: 8px; margin: 0; padding: 0 16px; border: 1px solid transparent; border-radius: 9px; background: transparent; box-shadow: none; font: inherit; font-size: .86rem; font-weight: 650; line-height: 1; white-space: nowrap; cursor: pointer; transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
 .aa-btn:hover, .aa-btn:not(:disabled):hover { transform: none; }
 .aa-btn:disabled { cursor: not-allowed; opacity: .5; }
 .aa-btn[aria-busy="true"] { cursor: progress; opacity: .85; }

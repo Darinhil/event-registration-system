@@ -16,6 +16,7 @@ use App\Http\Controllers\FinanceReportController;
 use App\Http\Controllers\FinanceVoucherController;
 use App\Http\Controllers\FormBuilderController;
 use App\Http\Controllers\GiftController;
+use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\OvertimeController;
 use App\Http\Controllers\PersonnelProfileController;
 use App\Http\Controllers\ProcurementController;
@@ -160,6 +161,8 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function (): void
             Route::delete('/contracts/{contract}', [ContractController::class, 'destroy']);
             Route::get('/personnel-profiles/{user}', [PersonnelProfileController::class, 'showFor']);
             Route::get('/admin-accounts', [AdminController::class, 'adminAccounts']);
+            Route::get('/activity', [ActivityLogController::class, 'index']);
+            Route::get('/activity/export', [ActivityLogController::class, 'export'])->middleware('throttle:10,1');
             Route::post('/admin-accounts', [AdminController::class, 'createAdminAccount']);
             Route::put('/admin-accounts/{user}', [AdminController::class, 'updateAdminAccount']);
             Route::delete('/admin-accounts/{user}', [AdminController::class, 'deleteAdminAccount']);
