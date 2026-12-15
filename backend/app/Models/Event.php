@@ -107,19 +107,20 @@ class Event extends Model
     }
 
     /**
-     * The day a check-in made now counts for. People register once and check in once per day:
-     * today while the event is on. Before it starts, an early check-in counts for Day 1, as
-     * check-in always allowed; once the event is over there is no day left to check in for.
+     * The day a check-in made now (or at $at, for a scan saved offline) counts for. People register
+     * once and check in once per day: that day while the event is on. Before it starts, an early
+     * check-in counts for Day 1, as check-in always allowed; once the event is over there is no day
+     * left to check in for.
      */
-    public function checkInDay(): ?string
+    public function checkInDay(?Carbon $at = null): ?string
     {
         $days = $this->days();
         if ($days === []) return null;
-        $today = static::today();
+        $today = $at ? $at->copy()->setTimezone(config('app.business_timezone'))->toDateString() : static::today();
         if (in_array($today, $days, true)) return $today;
         if ($today < $days[0]) return $days[0];
         // An event shorter than a day that runs on past midnight is still on its (only) day.
-        return $this->ends_at?->isFuture() ? end($days) : null;
+        return $this->ends_at && $this->ends_at->gt($at ?? now()) ? end($days) : null;
     }
 
     /** The form builder can set a limit below the event's capacity. */

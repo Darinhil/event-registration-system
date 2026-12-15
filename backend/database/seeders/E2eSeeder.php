@@ -32,5 +32,24 @@ class E2eSeeder extends Seeder
             'form_config' => ['settings' => ['gift_enabled' => true, 'gift_name' => 'Tote bag', 'ask_after_check_in' => true]],
         ]);
         $this->call(CheckedInExampleSeeder::class);
+
+        // An event happening today, for the check-in desk: three people registered, nobody checked in yet.
+        $live = Event::create([
+            'name' => 'E2E Live Day',
+            'location' => 'Phnom Penh',
+            'capacity' => 100,
+            'enabled_fields' => [],
+            'status' => 'published',
+            'starts_at' => Carbon::now($zone)->startOfDay()->addHours(7)->utc(),
+            'ends_at' => Carbon::now($zone)->endOfDay()->subMinute()->utc(),
+            'created_by' => User::where('email', 'master.admin@example.com')->value('id'),
+        ]);
+        foreach (['Live Guest One', 'Live Guest Two', 'Live Guest Three'] as $index => $name) {
+            $guest = User::create(['name' => $name, 'email' => 'live'.($index + 1).'@example.com', 'password' => RoleExamplesSeeder::PASSWORD, 'role' => 'attendee']);
+            \App\Models\Registration::create([
+                'user_id' => $guest->id, 'event_id' => $live->id, 'event_name' => $live->name, 'event_date' => $live->starts_at, 'event_location' => $live->location,
+                'full_name' => $name, 'registration_code' => 'LIVE-'.($index + 1), 'qr_token' => (string) \Illuminate\Support\Str::uuid(), 'status' => 'confirmed',
+            ]);
+        }
     }
 }

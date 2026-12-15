@@ -16,6 +16,7 @@ use App\Http\Controllers\FinanceReportController;
 use App\Http\Controllers\FinanceVoucherController;
 use App\Http\Controllers\FormBuilderController;
 use App\Http\Controllers\GiftController;
+use App\Http\Controllers\OfflineCheckInController;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\SessionController;
 use App\Http\Controllers\OvertimeController;
@@ -144,6 +145,8 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function (): void
         Route::get('/users', [AdminController::class, 'users']);
         Route::get('/check-ins', [AdminController::class, 'checkIns']);
         Route::get('/events/{event}/check-ins', [AdminController::class, 'eventCheckIns'])->middleware('can:view,event');
+        Route::get('/events/{event}/offline-guests', [OfflineCheckInController::class, 'guestList'])->middleware(['can:view,event', 'throttle:20,1']);
+        Route::post('/events/{event}/offline-check-ins', [OfflineCheckInController::class, 'sync'])->middleware(['can:view,event', 'throttle:60,1']);
         Route::post('/events/{event}/gifts', [GiftController::class, 'give'])->middleware(['can:view,event', 'throttle:120,1']);
         Route::delete('/events/{event}/gifts/{registration}', [GiftController::class, 'undo'])->middleware('can:view,event');
         Route::middleware('can:manage-admin-accounts')->group(function (): void {

@@ -95,6 +95,16 @@
 .ck-desk-kind__count { padding: 1px 8px; border-radius: 999px; background: rgba(15, 28, 46, .08); font-size: .76rem; font-variant-numeric: tabular-nums; }
 .ck-desk-kind button.is-active .ck-desk-kind__count { background: rgba(255, 255, 255, .22); }
 .ck-badge--gift { background: #f3e8ff; color: #6b21a8; }
+/* Offline check-in */
+.ck-offline { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid #f1d8a8; border-radius: 12px; background: #fffaf0; color: #6b4504; font-size: .88rem; line-height: 1.45; }
+.ck-offline svg { flex: none; margin-top: 2px; }
+.ck-offline-card { display: grid; gap: 10px; }
+.ck-offline-card h2 { display: flex; align-items: center; gap: 8px; margin: 0; color: #0f1c2e; font-size: 1.02rem; font-weight: 800; }
+.ck-offline-card p { margin: 0; }
+.ck-offline-card__ready { display: flex; align-items: center; gap: 6px; color: #087a5e; font-size: .86rem; font-weight: 650; }
+.ck-offline-card__queue { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 10px; background: #fff4dc; color: #8a5a06; font-size: .86rem; }
+.ck-offline-card__done { color: #087a5e; font-size: .86rem; font-weight: 650; }
+.ck-offline-card__notes { display: grid; gap: 4px; margin: 0; padding: 8px 10px; border-radius: 10px; background: #f6f8fa; list-style: none; font-size: .82rem; }
 .ck-log__count { margin-left: 8px; padding: 1px 9px; border-radius: 999px; background: #eef2f6; color: #3c5066; font-size: .78rem; font-weight: 700; vertical-align: middle; font-variant-numeric: tabular-nums; }
 .ck-log__live { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; color: #5f7286; font-size: .76rem; }
 .ck-log__live i { width: 7px; height: 7px; border-radius: 50%; background: #10b981; animation: ck-live 1.8s ease-in-out infinite; }

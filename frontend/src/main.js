@@ -50,3 +50,8 @@ api.interceptors.response.use(undefined, (error) => {
 })
 
 app.mount('#app')
+
+// The built site works offline for pages opened before (public/sw.js); development stays uncached.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}))
+}

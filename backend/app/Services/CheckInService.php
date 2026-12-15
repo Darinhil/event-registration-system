@@ -67,7 +67,7 @@ class CheckInService
      * File one check-in for one day of the event. A registration is checked in at most once per day;
      * its other days and earlier check-ins are never touched.
      */
-    public function recordCheckIn(Registration $registration, User $user, string $day, ?bool $photoConsent = null): CheckIn
+    public function recordCheckIn(Registration $registration, User $user, string $day, ?bool $photoConsent = null, ?\Illuminate\Support\Carbon $at = null): CheckIn
     {
         $event = $registration->event;
         $alreadyIn = fn () => ValidationException::withMessages(['credential' => $event?->isMultiDay()
@@ -77,13 +77,13 @@ class CheckInService
 
         // Two desks can scan the same pass at once; the unique index (one per registration per day) decides who wins.
         try {
-            return DB::transaction(function () use ($registration, $user, $photoConsent, $day): CheckIn {
-                $checkIn = $registration->checkIns()->create(['attendance_date' => $day, 'checked_in_at' => now(), 'checked_in_by' => $user->id]);
+            return DB::transaction(function () use ($registration, $user, $photoConsent, $day, $at): CheckIn {
+                $checkIn = $registration->checkIns()->create(['attendance_date' => $day, 'checked_in_at' => $at ?? now(), 'checked_in_by' => $user->id]);
                 $registration->update([
                     'status' => 'checked_in',
                     ...($photoConsent === null ? [] : ['photo_consent' => $photoConsent]),
                 ]);
-                \App\Models\ActivityLog::record('check_in.created', $registration, ['event' => $registration->event?->name, 'day' => $day, 'self_check_in' => $user->id === $registration->user_id], $registration->full_name ?: $registration->registration_code, $user);
+                \App\Models\ActivityLog::record('check_in.created', $registration, ['event' => $registration->event?->name, 'day' => $day, 'self_check_in' => $user->id === $registration->user_id, 'offline' => $at !== null], $registration->full_name ?: $registration->registration_code, $user);
 
                 return $checkIn;
             });

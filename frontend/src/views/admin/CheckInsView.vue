@@ -8,6 +8,8 @@ import QRCodeDisplay from '../../components/QRCodeDisplay.vue'
 import { useCheckInStore } from '../../stores/checkIn'
 import { useAuthStore } from '../../stores/auth'
 import { giveGift, undoGift } from '../../services/checkInService'
+import api from '../../services/api'
+import { findGuest, forgetFinishedLists, getGuestList, newScanId, queueScan, queuedScans, removeScans, saveGuestList, savedGuestLists, searchGuests } from '../../utils/offlineDesk'
 import { getAdminEvents, getEventCheckInSummary, regenerateEventCheckInQr } from '../../services/adminService'
 import { eventPhase, percentOf, phaseLabels, toCsv } from '../../utils/eventStats'
 import { checkInParts, dayLabel } from '../../utils/eventDays'
@@ -65,7 +67,15 @@ const loadEvents = async () => {
       selectedEventId.value = (requested || ongoing || upcoming || events.value[0]).id
     }
   } catch {
-    eventsError.value = 'We couldn’t load your events.'
+    // Offline: carry on with the event whose guest list is saved on this device (the one asked for, else the latest).
+    const lists = await savedGuestLists().catch(() => [])
+    const saved = lists.find((list) => String(list.eventId) === String(route.query.event)) || lists.sort((a, b) => new Date(b.saved_at) - new Date(a.saved_at))[0]
+    if (saved) {
+      events.value = [{ id: Number(saved.eventId), name: saved.event?.name || 'Saved event', starts_at: saved.event?.starts_at, ends_at: saved.event?.ends_at, status: 'published', location: saved.event?.location || '' }]
+      selectedEventId.value = Number(saved.eventId)
+    } else {
+      eventsError.value = 'We couldn’t load your events.'
+    }
   } finally {
     eventsLoading.value = false
   }
@@ -148,6 +158,86 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisible)
 })
 
+// ----- Offline check-in: a guest list saved on this device, and scans kept until they upload -----
+const online = ref(navigator.onLine)
+const offlineList = ref(null) // { event, saved_at, guests } for the selected event
+const offlineBusy = ref(false)
+const offlineError = ref('')
+const waitingScans = ref(0)
+const syncing = ref(false)
+const syncNotes = ref([]) // scans the server answered "already" or "refused"
+const syncDone = ref('')
+const loadOfflineState = async () => {
+  const eventId = selectedEventId.value
+  if (!eventId) return
+  try {
+    await forgetFinishedLists()
+    offlineList.value = (await getGuestList(eventId)) || null
+    waitingScans.value = (await queuedScans(eventId)).length
+  } catch { offlineList.value = null }
+}
+const prepareOffline = async () => {
+  if (offlineBusy.value || !selectedEventId.value) return
+  offlineBusy.value = true
+  offlineError.value = ''
+  try {
+    const { data } = await api.get(`/admin/events/${selectedEventId.value}/offline-guests`)
+    await saveGuestList(selectedEventId.value, data.data)
+    offlineList.value = { eventId: String(selectedEventId.value), ...data.data }
+  } catch (error) {
+    offlineError.value = error.response?.data?.message || (error.response ? 'The guest list couldn’t be saved on this device.' : 'You need a connection to prepare for offline.')
+  } finally {
+    offlineBusy.value = false
+  }
+}
+// Same shape as a registration from the server, so the attendee card works unchanged.
+const offlineAttendee = (guest) => ({
+  id: guest.id, offline: true, full_name: guest.name, registration_code: guest.code, phone: guest.phone, status: guest.status,
+  event_id: Number(selectedEventId.value), event_name: offlineList.value?.event?.name, checked_in_at: guest.checked_in_at || null,
+  is_multi_day: false, attendance_days: [], check_in_closed_reason: null,
+})
+const useOffline = (error) => Boolean(offlineList.value) && (!online.value || (error && !error.response))
+const markGuest = async (guestId, at) => {
+  const list = offlineList.value
+  if (!list) return
+  offlineList.value = { ...list, guests: list.guests.map((guest) => (guest.id === guestId ? { ...guest, checked_in_at: at } : guest)) }
+  await saveGuestList(list.eventId, JSON.parse(JSON.stringify(offlineList.value)))
+}
+const syncScans = async () => {
+  if (syncing.value || !online.value) return
+  const scans = await queuedScans()
+  if (!scans.length) { waitingScans.value = 0; return }
+  syncing.value = true
+  try {
+    const byEvent = Object.groupBy ? Object.groupBy(scans, (scan) => scan.eventId) : scans.reduce((groups, scan) => ({ ...groups, [scan.eventId]: [...(groups[scan.eventId] || []), scan] }), {})
+    let uploaded = 0
+    for (const [eventId, list] of Object.entries(byEvent)) {
+      const { data } = await api.post(`/admin/events/${eventId}/offline-check-ins`, { scans: list.slice(0, 500).map(({ client_id, registration_id, scanned_at, photo_consent }) => ({ client_id, registration_id, scanned_at, photo_consent })) })
+      await removeScans(data.data.map((result) => result.client_id))
+      uploaded += data.data.filter((result) => result.result === 'checked_in').length
+      syncNotes.value = [...syncNotes.value, ...data.data.filter((result) => result.result !== 'checked_in')].slice(-20)
+    }
+    syncDone.value = uploaded ? `${uploaded} offline ${uploaded === 1 ? 'check-in' : 'check-ins'} uploaded.` : ''
+    refreshDesk()
+  } catch { /* still offline or the server is busy; the next attempt retries */ } finally {
+    waitingScans.value = (await queuedScans(selectedEventId.value)).length
+    syncing.value = false
+  }
+}
+const goOnline = () => { online.value = true; syncScans() }
+const goOffline = () => { online.value = false }
+let syncTimer
+onMounted(() => {
+  window.addEventListener('online', goOnline)
+  window.addEventListener('offline', goOffline)
+  syncTimer = setInterval(() => { if (waitingScans.value) syncScans() }, 15000)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('online', goOnline)
+  window.removeEventListener('offline', goOffline)
+  clearInterval(syncTimer)
+})
+
 watch(selectedEventId, (id, previous) => {
   if (!id) return
   if (previous) resetLookup({ keepMode: true })
@@ -156,6 +246,7 @@ watch(selectedEventId, (id, previous) => {
   deskDate.value = ''
   if (String(route.query.event) !== String(id)) router.replace({ query: { ...route.query, event: id } }).catch(() => {})
   loadDesk()
+  loadOfflineState()
 })
 
 
@@ -237,10 +328,17 @@ const lookupCredential = async (value, source) => {
   }
   busy.value = true
   lastCredential.value = credential
+  const fromList = () => {
+    const guest = findGuest(offlineList.value, credential)
+    if (guest) attendee.value = offlineAttendee(guest)
+    else lookupError.value = { title: 'Not on the saved guest list', message: 'No one on this device’s guest list matches that code. Check it, or search by name.' }
+  }
   try {
-    attendee.value = await store.lookup(credential)
+    if (useOffline()) fromList()
+    else attendee.value = await store.lookup(credential)
   } catch (error) {
     attendee.value = null
+    if (useOffline(error)) { fromList(); return }
     lookupError.value = error?.response?.status === 422
       ? { title: source === 'scan' ? 'QR code not recognised' : 'No registration found', message: source === 'scan' ? 'This QR code doesn’t match any registration. It may be invalid or from an old pass. Try searching by name instead.' : 'No registration matches that code or token. Check it and try again, or search by name.' }
       : describeError(error, 'Lookup failed')
@@ -259,11 +357,19 @@ const runSearch = async () => {
   suggestions.value = []
   lookupError.value = null
   confirming.value = false
+  const fromList = () => {
+    const found = searchGuests(offlineList.value, query)
+    if (found.length === 1) attendee.value = offlineAttendee(found[0])
+    else if (found.length) suggestions.value = found.map((guest) => ({ id: guest.id, full_name: guest.name, registration_code: guest.code, phone: guest.phone, checked_in_at: guest.checked_in_at }))
+    else lookupError.value = { title: 'No attendee found', message: `No one on this device’s guest list matches “${query}”.` }
+  }
   try {
+    if (useOffline()) { fromList(); return }
     const result = await store.search(selectedEventId.value, query)
     if (result.registration) attendee.value = result.registration
     else suggestions.value = result.suggestions || []
   } catch (error) {
+    if (useOffline(error)) { fromList(); return }
     lookupError.value = error?.response?.status === 422
       ? { title: 'No attendee found', message: `No one registered for this event matches “${query}”. Try part of the name, the registration code, email or phone.` }
       : describeError(error, 'Search failed')
@@ -342,6 +448,25 @@ const confirmCheckIn = async () => {
   if (!item || state.value !== 'ready' || photoConsent.value === null || store.checkingIn) return
   const credential = item.registration_code || item.qr_token
   lookupError.value = null
+  if (item.offline) {
+    const at = new Date().toISOString()
+    try {
+      await queueScan({ client_id: newScanId(), eventId: selectedEventId.value, registration_id: item.id, scanned_at: at, photo_consent: photoConsent.value })
+      await markGuest(item.id, at)
+    } catch {
+      lookupError.value = { title: 'Check-in not saved', message: 'This device couldn’t save the scan. Make sure the browser isn’t in private mode, then try again.' }
+      return
+    }
+    waitingScans.value += 1
+    attendee.value = { ...item, checked_in_at: at, photo_consent: photoConsent.value }
+    success.value = { name: item.full_name || 'Attendee', at, offline: true }
+    searchQuery.value = ''
+    manualCode.value = ''
+    syncScans()
+    await nextTick()
+    nextButton.value?.focus()
+    return
+  }
   try {
     const result = await store.submit(credential, undefined, photoConsent.value)
     // Only now — after the server accepted it — show the attendee as checked in.
@@ -627,7 +752,7 @@ onBeforeUnmount(() => { cameraOn.value = false })
           <AppIcon name="check-circle" :size="16" />
           <span><strong>After check-in answers:</strong> {{ afterCheckIn.answered }} answered · {{ afterCheckIn.photos_yes }} OK with photos on social media · {{ afterCheckIn.gift_yes }} received the gift</span>
         </p>
-        <p v-if="deskError" class="ck-alert ck-alert--error ck-event__error" role="alert">
+        <p v-if="deskError && (online || !offlineList)" class="ck-alert ck-alert--error ck-event__error" role="alert">
           <AppIcon name="alert-circle" :size="18" /><span>{{ deskError }}</span>
           <button type="button" class="ck-btn ck-btn--ghost ck-btn--sm" @click="loadDesk()">Try again</button>
         </p>
@@ -639,6 +764,12 @@ onBeforeUnmount(() => { cameraOn.value = false })
       <div class="ck-grid">
         <!-- 2–4. Check-in workspace -->
         <section class="ck-card ck-work" aria-labelledby="ck-work-title">
+          <p v-if="!online" class="ck-offline" role="status">
+            <AppIcon name="alert-circle" :size="18" />
+            <span v-if="offlineList"><strong>You’re offline.</strong> Check-ins use the guest list saved on this device and upload when the connection is back.<template v-if="waitingScans"> {{ waitingScans }} waiting to upload.</template></span>
+            <span v-else><strong>You’re offline</strong> and this device has no saved guest list. Next time, press “Prepare for offline” while connected.</span>
+          </p>
+          <p v-if="!online && deskKind === 'gift'" class="ck-alert ck-alert--warn"><AppIcon name="info" :size="18" /><span>The gift desk needs a connection, so gift stock is counted in one place.</span></p>
           <div v-if="gifts" class="ck-desk-kind" role="group" aria-label="Which desk">
             <button type="button" :aria-pressed="deskKind === 'check-in'" :class="{ 'is-active': deskKind === 'check-in' }" @click="deskKind = 'check-in'"><AppIcon name="user-check" :size="17" />Check-in desk</button>
             <button type="button" :aria-pressed="deskKind === 'gift'" :class="{ 'is-active': deskKind === 'gift' }" @click="deskKind = 'gift'"><AppIcon name="gift" :size="17" />Gift desk<span class="ck-desk-kind__count">{{ gifts.given }}{{ gifts.stock ? ` / ${gifts.stock}` : '' }}</span></button>
@@ -719,7 +850,7 @@ onBeforeUnmount(() => { cameraOn.value = false })
               </div>
               <div v-else-if="success" class="ck-success" role="status">
                 <AppIcon name="check-circle" :size="22" />
-                <div><strong>{{ success.name }} is checked in</strong><p>Recorded at {{ clock(success.at) }}.</p></div>
+                <div><strong>{{ success.name }} is checked in</strong><p>{{ success.offline ? `Saved on this device at ${clock(success.at)}. It uploads when the connection is back.` : `Recorded at ${clock(success.at)}.` }}</p></div>
               </div>
 
               <header class="ck-person__head">
@@ -887,6 +1018,20 @@ onBeforeUnmount(() => { cameraOn.value = false })
             </template>
             <p v-if="regenError" class="ck-alert ck-alert--error" role="alert"><AppIcon name="alert-circle" :size="18" /><span>{{ regenError }}</span></p>
             <p class="ck-qr__notice" role="status">{{ qrNotice }}</p>
+          </section>
+
+          <section v-if="selectedEventId" class="ck-card ck-offline-card" aria-labelledby="ck-offline-title">
+            <h2 id="ck-offline-title"><AppIcon name="download" :size="18" />Offline mode</h2>
+            <p class="ck-muted">If the venue’s internet drops, this device keeps checking people in from a saved guest list and uploads the scans later.</p>
+            <p v-if="offlineList" class="ck-offline-card__ready"><AppIcon name="check-circle" :size="16" />Ready offline · {{ offlineList.guests.length.toLocaleString() }} guests · saved {{ clock(offlineList.saved_at) }}</p>
+            <button type="button" class="ck-btn ck-btn--ghost ck-btn--sm" :disabled="offlineBusy || !online" @click="prepareOffline"><AppIcon name="download" :size="16" />{{ offlineBusy ? 'Saving…' : offlineList ? 'Update the saved list' : 'Prepare for offline' }}</button>
+            <p v-if="offlineError" class="ck-alert ck-alert--error" role="alert"><AppIcon name="alert-circle" :size="18" /><span>{{ offlineError }}</span></p>
+            <p v-if="waitingScans" class="ck-offline-card__queue"><b>{{ waitingScans }}</b> {{ waitingScans === 1 ? 'scan' : 'scans' }} waiting to upload<button v-if="online" type="button" class="ck-link" :disabled="syncing" @click="syncScans">{{ syncing ? 'Uploading…' : 'Upload now' }}</button></p>
+            <p v-if="syncDone" class="ck-offline-card__done" role="status">{{ syncDone }}</p>
+            <ul v-if="syncNotes.length" class="ck-offline-card__notes" aria-label="Offline scans the server answered differently">
+              <li v-for="note in syncNotes" :key="note.client_id"><strong>{{ note.name || 'Unknown' }}</strong> {{ note.message }}</li>
+            </ul>
+            <p class="ck-hint">Only names, codes and phone numbers are saved, and the list deletes itself after the event.</p>
           </section>
 
         </div>
