@@ -1,5 +1,10 @@
+<script>
+// Every admin page mounts its own layout, so the menu's scroll position lives here to survive page changes.
+let savedNavScroll = 0
+</script>
+
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import AdminTopbar from '../components/AdminTopbar.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -69,6 +74,48 @@ watch(() => route.fullPath, () => {
   if (isPersonnelSection.value) personnelPortalOpen.value = true
   workspaceItems.forEach((item) => { if (item.children && (isSectionActive(item.id) || isChildActive(item))) workspaceOpen[item.id] = true })
 }, { immediate: true })
+// Desktop only: the menu can shrink to an icon rail to give pages more room.
+const COLLAPSE_KEY = 'admin-nav-collapsed'
+const collapsed = ref((() => { try { return localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false } })())
+watch(collapsed, async (value) => {
+  try { localStorage.setItem(COLLAPSE_KEY, value ? '1' : '0') } catch { /* storage unavailable */ }
+  await nextTick()
+  revealActive()
+  updateFade()
+})
+const tip = (label) => (collapsed.value ? label : undefined)
+
+// Fade the menu's top or bottom edge while there is more to scroll to, and keep the current page in view.
+const navEl = ref(null)
+const fade = reactive({ top: false, bottom: false })
+const updateFade = () => {
+  const nav = navEl.value
+  if (!nav) return
+  fade.top = nav.scrollTop > 2
+  fade.bottom = nav.scrollTop + nav.clientHeight < nav.scrollHeight - 2
+}
+const onNavScroll = () => { savedNavScroll = navEl.value?.scrollTop || 0; updateFade() }
+const revealActive = () => {
+  const nav = navEl.value
+  const active = nav?.querySelector('[aria-current="page"], .is-active')
+  if (!active) return
+  const box = active.getBoundingClientRect(); const view = nav.getBoundingClientRect()
+  if (box.top < view.top || box.bottom > view.bottom) nav.scrollTop += box.top - view.top - (view.height - box.height) / 2
+}
+let navResize
+onMounted(async () => {
+  await nextTick()
+  if (!navEl.value) return
+  navEl.value.scrollTop = savedNavScroll
+  revealActive()
+  savedNavScroll = navEl.value.scrollTop
+  updateFade()
+  navResize = new ResizeObserver(updateFade)
+  navResize.observe(navEl.value)
+  navEl.value.querySelectorAll('.sb-section').forEach((section) => navResize.observe(section))
+})
+onBeforeUnmount(() => navResize?.disconnect())
+
 const onKeydown = (event) => { if (event.key === 'Escape' && mobileMenuOpen.value) mobileMenuOpen.value = false }
 onMounted(() => window.addEventListener('keydown', onKeydown)); onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 const initials = computed(() => (auth.user?.name || 'Admin').split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase())
@@ -88,16 +135,22 @@ const logout = async () => {
 </script>
 
 <template>
-  <div class="admin-app-shell" :class="{ 'mobile-menu-open': mobileMenuOpen }"><a class="skip-link" href="#main-content">Skip to content</a><button type="button" class="admin-mobile-menu-toggle" :aria-expanded="mobileMenuOpen" aria-controls="admin-sidebar" aria-label="Toggle navigation" @click="mobileMenuOpen = !mobileMenuOpen"><span></span><span></span><span></span></button><button v-if="mobileMenuOpen" type="button" class="admin-mobile-menu-backdrop" aria-label="Close navigation" @click="mobileMenuOpen = false"></button><aside id="admin-sidebar" class="admin-sidebar">
-    <div class="sb-brand-block"><RouterLink to="/admin" class="admin-brand sb-brand" aria-label="Live &amp; Learn Cambodia — go to Dashboard"><img class="admin-brand-logo sb-brand-logo" :src="adminLogo" alt="" decoding="async" /></RouterLink><p class="sb-brand-caption"><span class="sb-brand-name">{{ settings.loaded ? settings.site_name : '' }}</span><span v-if="hasEventWorkspace" class="sb-brand-tag">Admin</span></p></div>
-    <nav class="sb-nav" aria-label="Admin navigation">
+  <div class="admin-app-shell" :class="{ 'mobile-menu-open': mobileMenuOpen, 'sb-collapsed': collapsed }"><a class="skip-link" href="#main-content">Skip to content</a><button type="button" class="admin-mobile-menu-toggle" :aria-expanded="mobileMenuOpen" aria-controls="admin-sidebar" aria-label="Toggle navigation" @click="mobileMenuOpen = !mobileMenuOpen"><span></span><span></span><span></span></button><button v-if="mobileMenuOpen" type="button" class="admin-mobile-menu-backdrop" aria-label="Close navigation" @click="mobileMenuOpen = false"></button><aside id="admin-sidebar" class="admin-sidebar">
+    <div class="sb-brand-block">
+      <RouterLink to="/admin" class="admin-brand sb-brand" aria-label="Live &amp; Learn Cambodia — go to Dashboard" :title="tip('Dashboard')"><img class="admin-brand-logo sb-brand-logo" :src="adminLogo" alt="" decoding="async" /></RouterLink>
+      <div class="sb-brand-caption">
+        <span class="sb-brand-name">{{ settings.loaded ? settings.site_name : '' }}</span>
+        <button type="button" class="sb-collapse" :aria-pressed="collapsed" :aria-label="collapsed ? 'Expand menu' : 'Collapse menu'" :title="collapsed ? 'Expand menu' : 'Collapse menu'" @click="collapsed = !collapsed"><AppIcon name="sidebar" :size="17" /></button>
+      </div>
+    </div>
+    <nav ref="navEl" class="sb-nav" :class="{ 'fade-top': fade.top, 'fade-bottom': fade.bottom }" aria-label="Admin navigation" @scroll.passive="onNavScroll">
       <section class="sb-section" aria-labelledby="sb-label-workspace">
         <h2 id="sb-label-workspace" class="sb-label">Workspace</h2>
         <ul class="sb-list">
-          <li><RouterLink to="/admin" class="sb-link" exact-active-class="is-active"><AppIcon class="sb-icon" name="layout-grid" :size="18" /><span class="sb-text">{{ hasEventWorkspace ? 'Event dashboard' : 'Dashboard' }}</span></RouterLink></li>
+          <li><RouterLink to="/admin" class="sb-link" exact-active-class="is-active" :title="tip(hasEventWorkspace ? 'Event dashboard' : 'Dashboard')"><AppIcon class="sb-icon" name="layout-grid" :size="18" /><span class="sb-text">{{ hasEventWorkspace ? 'Event dashboard' : 'Dashboard' }}</span></RouterLink></li>
           <li v-if="hasEventWorkspace" class="sb-group" :class="{ 'is-open': eventMenuOpen, 'has-active': isEventSection }">
             <div class="sb-row">
-              <RouterLink to="/admin/events" class="sb-link" :class="{ 'is-active': isEventsActive, 'is-parent-active': isEventSection && !isEventsActive }" :aria-current="isEventsActive ? 'page' : undefined"><AppIcon class="sb-icon" name="calendar" :size="18" /><span class="sb-text">{{ isAdmin ? 'All Events' : 'My Events' }}</span></RouterLink>
+              <RouterLink to="/admin/events" class="sb-link" :class="{ 'is-active': isEventsActive, 'is-parent-active': isEventSection && !isEventsActive }" :aria-current="isEventsActive ? 'page' : undefined" :title="tip(isAdmin ? 'All Events' : 'My Events')"><AppIcon class="sb-icon" name="calendar" :size="18" /><span class="sb-text">{{ isAdmin ? 'All Events' : 'My Events' }}</span></RouterLink>
               <button type="button" class="sb-toggle" :aria-expanded="eventMenuOpen" aria-controls="sb-events" :aria-label="`${eventMenuOpen ? 'Collapse' : 'Expand'} event pages`" @click="eventMenuOpen = !eventMenuOpen"><AppIcon name="chevron-down" :size="16" /></button>
             </div>
             <ul v-show="eventMenuOpen" id="sb-events" class="sb-sublist">
@@ -114,25 +167,25 @@ const logout = async () => {
         <ul v-show="personnelPortalOpen" id="sb-portal" class="sb-list">
           <li class="sb-group" :class="{ 'is-open': personnelMenuOpen, 'has-active': isPersonnelProfileActive }">
             <div class="sb-row">
-              <RouterLink :to="PERSONNEL_PATH" class="sb-link" :class="{ 'is-active': isPersonnelProfileActive && !route.query.section, 'is-parent-active': isPersonnelProfileActive && !!route.query.section }" :aria-current="isPersonnelProfileActive && !route.query.section ? 'page' : undefined"><AppIcon class="sb-icon" name="user" :size="18" /><span class="sb-text">Profile Management</span></RouterLink>
+              <RouterLink :to="PERSONNEL_PATH" class="sb-link" :class="{ 'is-active': isPersonnelProfileActive && !route.query.section, 'is-parent-active': isPersonnelProfileActive && !!route.query.section }" :aria-current="isPersonnelProfileActive && !route.query.section ? 'page' : undefined" :title="tip('Profile Management')"><AppIcon class="sb-icon" name="user" :size="18" /><span class="sb-text">Profile Management</span></RouterLink>
               <button type="button" class="sb-toggle" :aria-expanded="personnelMenuOpen" aria-controls="sb-personnel" :aria-label="`${personnelMenuOpen ? 'Collapse' : 'Expand'} personnel profile pages`" @click="personnelMenuOpen = !personnelMenuOpen"><AppIcon name="chevron-down" :size="16" /></button>
             </div>
             <ul v-show="personnelMenuOpen" id="sb-personnel" class="sb-sublist">
               <li v-for="item in personnelItems" :key="item.id"><RouterLink :to="{ path: PERSONNEL_PATH, query: { section: item.id } }" class="sb-sublink" :class="{ 'is-active': isSectionActive(item.id) }" :aria-current="isSectionActive(item.id) ? 'page' : undefined"><AppIcon class="sb-icon" :name="item.icon" :size="16" /><span class="sb-text">{{ item.label }}</span><small v-if="item.hint" class="sb-hint">{{ item.hint }}</small></RouterLink></li>
             </ul>
           </li>
-          <li><RouterLink :to="{ path: PERSONNEL_PATH, query: { section: 'training' } }" class="sb-link" :class="{ 'is-active': isSectionActive('training') }" :aria-current="isSectionActive('training') ? 'page' : undefined"><AppIcon class="sb-icon" name="graduation" :size="18" /><span class="sb-text">Staff Online Training</span></RouterLink></li>
+          <li><RouterLink :to="{ path: PERSONNEL_PATH, query: { section: 'training' } }" class="sb-link" :class="{ 'is-active': isSectionActive('training') }" :aria-current="isSectionActive('training') ? 'page' : undefined" :title="tip('Staff Online Training')"><AppIcon class="sb-icon" name="graduation" :size="18" /><span class="sb-text">Staff Online Training</span></RouterLink></li>
           <template v-for="item in workspaceItems" :key="item.id">
             <li v-if="item.children" class="sb-group" :class="{ 'is-open': workspaceOpen[item.id], 'has-active': isChildActive(item) }">
               <div class="sb-row">
-                <RouterLink :to="{ path: PERSONNEL_PATH, query: { section: item.id } }" class="sb-link" :class="{ 'is-active': isSectionActive(item.id), 'is-parent-active': isChildActive(item) }" :aria-current="isSectionActive(item.id) ? 'page' : undefined"><AppIcon class="sb-icon" :name="item.icon" :size="18" /><span class="sb-text">{{ item.label }}</span></RouterLink>
+                <RouterLink :to="{ path: PERSONNEL_PATH, query: { section: item.id } }" class="sb-link" :class="{ 'is-active': isSectionActive(item.id), 'is-parent-active': isChildActive(item) }" :aria-current="isSectionActive(item.id) ? 'page' : undefined" :title="tip(item.label)"><AppIcon class="sb-icon" :name="item.icon" :size="18" /><span class="sb-text">{{ item.label }}</span></RouterLink>
                 <button type="button" class="sb-toggle" :aria-expanded="workspaceOpen[item.id]" :aria-controls="`sb-${item.id}`" :aria-label="`${workspaceOpen[item.id] ? 'Collapse' : 'Expand'} ${item.label.toLowerCase()} pages`" @click="workspaceOpen[item.id] = !workspaceOpen[item.id]"><AppIcon name="chevron-down" :size="16" /></button>
               </div>
               <ul v-show="workspaceOpen[item.id]" :id="`sb-${item.id}`" class="sb-sublist">
                 <li v-for="child in item.children" :key="child.id"><RouterLink :to="{ path: PERSONNEL_PATH, query: { section: child.id } }" class="sb-sublink" :class="{ 'is-active': isSectionActive(child.id) }" :aria-current="isSectionActive(child.id) ? 'page' : undefined"><AppIcon class="sb-icon" :name="child.icon" :size="16" /><span class="sb-text">{{ child.label }}</span></RouterLink></li>
               </ul>
             </li>
-            <li v-else><RouterLink :to="{ path: PERSONNEL_PATH, query: { section: item.id } }" class="sb-link" :class="{ 'is-active': isSectionActive(item.id) }" :aria-current="isSectionActive(item.id) ? 'page' : undefined"><AppIcon class="sb-icon" :name="item.icon" :size="18" /><span class="sb-text">{{ item.label }}</span></RouterLink></li>
+            <li v-else><RouterLink :to="{ path: PERSONNEL_PATH, query: { section: item.id } }" class="sb-link" :class="{ 'is-active': isSectionActive(item.id) }" :aria-current="isSectionActive(item.id) ? 'page' : undefined" :title="tip(item.label)"><AppIcon class="sb-icon" :name="item.icon" :size="18" /><span class="sb-text">{{ item.label }}</span></RouterLink></li>
           </template>
         </ul>
       </section>
@@ -141,9 +194,9 @@ const logout = async () => {
         <h2 v-if="isAdmin" id="sb-label-admin" class="sb-label">Administration</h2>
         <h2 v-else id="sb-label-account" class="sb-label">Account</h2>
         <ul class="sb-list">
-          <li v-if="isAdmin"><RouterLink to="/admin/admin-accounts" class="sb-link" active-class="is-active"><AppIcon class="sb-icon" name="user-plus" :size="18" /><span class="sb-text">Admin Accounts</span></RouterLink></li>
-          <li v-if="isAdmin"><RouterLink to="/admin/settings" class="sb-link" active-class="is-active"><svg class="sb-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.6a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.6a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg><span class="sb-text">Settings</span></RouterLink></li>
-          <li v-else><RouterLink to="/admin/profile" class="sb-link" active-class="is-active"><AppIcon class="sb-icon" name="user" :size="18" /><span class="sb-text">Profile</span></RouterLink></li>
+          <li v-if="isAdmin"><RouterLink to="/admin/admin-accounts" class="sb-link" active-class="is-active" :title="tip('Admin Accounts')"><AppIcon class="sb-icon" name="user-plus" :size="18" /><span class="sb-text">Admin Accounts</span></RouterLink></li>
+          <li v-if="isAdmin"><RouterLink to="/admin/settings" class="sb-link" active-class="is-active" :title="tip('Settings')"><svg class="sb-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.6a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.6a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg><span class="sb-text">Settings</span></RouterLink></li>
+          <li v-else><RouterLink to="/admin/profile" class="sb-link" active-class="is-active" :title="tip('Profile')"><AppIcon class="sb-icon" name="user" :size="18" /><span class="sb-text">Profile</span></RouterLink></li>
         </ul>
       </section>
     </nav>

@@ -191,6 +191,8 @@
 .ck-log__consent { align-self: center; padding: 2px 6px; border-radius: 5px; font-size: .72rem; font-weight: 700; white-space: nowrap; }
 .ck-log__consent.is-yes { background: #e3f6ee; color: #08704f; }
 .ck-log__consent.is-no { background: #f0f4f7; color: #5f7286; }
+.ck-answers { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; padding: 10px 12px; border: 1px solid #cdebdf; border-radius: 10px; background: #f3fbf8; color: #0b5e48; font-size: .86rem; line-height: 1.45; }
+.ck-answers svg { flex: none; margin-top: 2px; }
 .ck-log time { flex: none; color: #5f7286; font-size: .84rem; font-variant-numeric: tabular-nums; }
 .ck-log__foot { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 

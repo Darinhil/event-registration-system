@@ -153,6 +153,7 @@ class FormBuilderController extends Controller
                 'show_privacy_policy' => false,
                 'require_agreement' => false,
                 'terms_url' => null,
+                'ask_after_check_in' => false,
             ],
         ];
     }

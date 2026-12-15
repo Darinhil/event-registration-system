@@ -100,6 +100,12 @@ export const useAuthStore = defineStore('auth', {
         this.loading = false
       }
     },
+    // After choosing their own password, someone given one by an admin can use the rest of the app.
+    markPasswordChanged() {
+      if (!this.user) return
+      this.user = { ...this.user, must_change_password: false }
+      localStorage.setItem('event_user', JSON.stringify(this.user))
+    },
     clearSession() {
       this.clearProfilePhotoPreview()
       this.user = null

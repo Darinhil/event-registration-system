@@ -244,7 +244,7 @@ class UserController extends Controller
             return response()->json(['message' => 'The current password is incorrect.'], 422);
         }
 
-        $request->user()->update(['password' => $data['new_password']]);
+        $request->user()->update(['password' => $data['new_password'], 'must_change_password' => false]);
         // Other devices must sign in again; this one stays signed in.
         $request->user()->tokens()->whereKeyNot($request->user()->currentAccessToken()?->getKey())->delete();
 

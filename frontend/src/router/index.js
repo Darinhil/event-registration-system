@@ -28,11 +28,13 @@ const PersonnelProfileView = () => import('../views/admin/PersonnelProfileView.v
 const ReportsView = () => import('../views/admin/ReportsView.vue')
 const AdminAccountsView = () => import('../views/admin/AdminAccountsView.vue')
 const SystemSettingsView = () => import('../views/admin/SystemSettingsView.vue')
+const SetPasswordView = () => import('../views/admin/SetPasswordView.vue')
 
 // `events` marks the event workspace: Master Admins and Event Admins only (see the sidebar).
 const staff = { auth: true, staff: true }
 const eventStaff = { ...staff, events: true }
 const EVENT_DRAFT_RESUME_KEY = 'event_setup_resume'
+const SET_PASSWORD = '/admin/set-password'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -66,6 +68,7 @@ const router = createRouter({
     { path: '/admin/admin-accounts', component: AdminAccountsView, meta: { ...staff, adminOnly: true } },
     { path: '/admin/settings', component: SystemSettingsView, meta: { ...staff, adminOnly: true } },
     { path: '/admin/profile', component: AdminProfileView, meta: staff },
+    { path: SET_PASSWORD, component: SetPasswordView, meta: staff },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
@@ -84,6 +87,9 @@ router.beforeEach((to) => {
   if (to.meta.adminOnly && !auth.isAdmin) return '/admin'
   if (to.meta.events && !auth.canManageEvents) return '/admin'
   if (to.meta.auth && !auth.isAuthenticated) return signIn(to.meta.signupFirst ? '/account/register' : '/login', to)
+  // An account made with a password from a Master Admin chooses its own before anything else (the API enforces it too).
+  if (auth.isAuthenticated && auth.user?.must_change_password && to.path !== SET_PASSWORD && to.query.logout !== '1') return SET_PASSWORD
+  if (to.path === SET_PASSWORD && !auth.user?.must_change_password) return '/admin'
   if (to.path === '/admin/events/new' && !to.query.fresh) {
     try {
       const savedDraft = JSON.parse(localStorage.getItem(EVENT_DRAFT_RESUME_KEY) || 'null')

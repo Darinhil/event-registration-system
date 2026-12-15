@@ -28,22 +28,22 @@
 }
 
 /* Brand: the logo has dark lettering on transparency, so it sits on a white card
-   sized to the artwork, with the system name underneath. */
+   sized to the artwork. Underneath: the system name and the collapse button. */
 .admin-sidebar .sb-brand-block {
   flex: none;
-  margin: 18px 16px 4px;
-  padding-bottom: 16px;
+  margin: 16px 14px 0;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--sb-line);
 }
 .admin-sidebar .sb-brand {
   display: block;
   margin: 0;
-  padding: 10px 14px;
+  padding: 8px 12px;
   border: 0;
   border-radius: 12px;
   background: #fff;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .08), 0 6px 16px -6px rgba(0, 0, 0, .45);
-  transition: box-shadow .18s ease, transform .18s ease;
+  transition: box-shadow .18s ease;
 }
 .admin-sidebar .sb-brand:hover { box-shadow: 0 0 0 3px rgba(110, 231, 183, .25), 0 8px 20px -6px rgba(0, 0, 0, .5); }
 .admin-sidebar .sb-brand:focus-visible { outline: 2px solid var(--sb-accent-soft); outline-offset: 3px; }
@@ -52,8 +52,9 @@
   width: 100%;
   max-width: none;
   height: auto;
-  max-height: 64px;
+  max-height: 54px;
   flex: none;
+  margin: 0 auto;
   padding: 0;
   border-radius: 0;
   background: none;
@@ -62,11 +63,11 @@
 }
 .admin-sidebar .sb-brand-caption {
   display: flex;
-  min-height: 22px;
+  min-height: 30px;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 12px 2px 0;
+  margin: 10px 0 0 4px;
 }
 .admin-sidebar .sb-brand-name {
   min-width: 0;
@@ -78,17 +79,25 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.admin-sidebar .sb-brand-tag {
+.admin-sidebar .sb-collapse {
+  display: grid;
   flex: none;
-  padding: 2px 8px;
-  border: 1px solid rgba(110, 231, 183, .35);
-  border-radius: 999px;
-  color: var(--sb-accent-soft);
-  font-size: .66rem;
-  font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  width: 30px;
+  min-width: 0;
+  height: 30px;
+  min-height: 0;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--sb-line);
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sb-muted);
+  cursor: pointer;
 }
+.admin-sidebar .sb-collapse:hover,
+.admin-sidebar .sb-collapse:not(:disabled):hover { border-color: rgba(255, 255, 255, .18); background: var(--sb-hover); color: #fff; transform: none; }
 @media (prefers-reduced-motion: reduce) { .admin-sidebar .sb-brand { transition: none; } }
 
 /* Scrollable nav area */
@@ -105,6 +114,10 @@
   scrollbar-color: rgba(255, 255, 255, .14) transparent;
 }
 .admin-sidebar .sb-nav::-webkit-scrollbar { width: 6px; }
+/* Soft edges tell people the menu scrolls; set from AdminLayout while there is more above or below. */
+.admin-sidebar .sb-nav.fade-top { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); }
+.admin-sidebar .sb-nav.fade-bottom { -webkit-mask-image: linear-gradient(to top, transparent, #000 28px); mask-image: linear-gradient(to top, transparent, #000 28px); }
+.admin-sidebar .sb-nav.fade-top.fade-bottom { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .admin-sidebar .sb-nav::-webkit-scrollbar-thumb { border-radius: 6px; background: rgba(255, 255, 255, .14); }
 
 .admin-sidebar .sb-section + .sb-section { margin-top: 20px; }
@@ -350,10 +363,40 @@
 .admin-sidebar .sb-toggle:focus-visible,
 .admin-sidebar .sb-label--toggle button:focus-visible,
 .admin-sidebar .sb-user:focus-visible,
-.admin-sidebar .sb-logout:focus-visible {
+.admin-sidebar .sb-logout:focus-visible,
+.admin-sidebar .sb-collapse:focus-visible {
   outline: 2px solid var(--sb-accent-soft);
   outline-offset: -2px;
 }
+
+/* Collapsed icon rail (desktop). Labels stay in the page for screen readers; each link has a tooltip. */
+@media (min-width: 901px) {
+  .admin-sidebar, .admin-main-shell { transition: width .2s ease, margin-left .2s ease; }
+  .sb-collapsed .admin-sidebar { width: 76px; }
+  .sb-collapsed .admin-main-shell { width: calc(100% - 76px); margin-left: 76px; }
+  .sb-collapsed .admin-sidebar .sb-brand-block { margin: 14px 10px 0; padding-bottom: 10px; }
+  .sb-collapsed .admin-sidebar .sb-brand { width: 44px; margin: 0 auto; padding: 6px; box-sizing: border-box; }
+  .sb-collapsed .admin-sidebar .sb-brand-logo { width: 32px; height: 32px; max-height: none; object-fit: cover; object-position: left center; }
+  .sb-collapsed .admin-sidebar .sb-brand-caption { justify-content: center; margin: 10px 0 0; }
+  .sb-collapsed .admin-sidebar .sb-brand-name { display: none; }
+  .sb-collapsed .admin-sidebar .sb-nav { padding: 12px 10px 16px; scrollbar-width: none; }
+  .sb-collapsed .admin-sidebar .sb-nav::-webkit-scrollbar { display: none; }
+  .sb-collapsed .admin-sidebar .sb-section + .sb-section { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--sb-line); }
+  .sb-collapsed .admin-sidebar .sb-label { display: none; }
+  .sb-collapsed .admin-sidebar #sb-portal { display: grid !important; }
+  .sb-collapsed .admin-sidebar :is(.sb-sublist, .sb-toggle, .sb-hint) { display: none !important; }
+  .sb-collapsed .admin-sidebar .sb-link,
+  .sb-collapsed .admin-sidebar .sb-row .sb-link { justify-content: center; padding: 0; }
+  .sb-collapsed .admin-sidebar .sb-text,
+  .sb-collapsed .admin-sidebar .sb-user-copy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .sb-collapsed .admin-sidebar .sb-footer { flex-direction: column; margin: 0 10px; }
+  .sb-collapsed .admin-sidebar .sb-user { flex: none; padding: 4px; }
+}
+@media (min-width: 901px) and (prefers-reduced-motion: reduce) {
+  .admin-sidebar, .admin-main-shell { transition: none; }
+}
+/* The drawer on small screens always shows the full menu. */
+@media (max-width: 900px) { .admin-sidebar .sb-collapse { display: none; } }
 
 /* Off-canvas drawer: leave room for the fixed menu button. */
 @media (max-width: 900px) {

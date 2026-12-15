@@ -134,6 +134,7 @@ const buildRow = (user, registration) => {
     age: ageGroup,
     ageGroup,
     photoConsent: registration.photo_consent === true,
+    gift: registration.gift_received === true ? 'Yes' : registration.gift_received === false ? 'No' : '',
     ethnicity: readable(registration.ethnicity || pickAnswer(registration, ['ethnicity', 'race'])),
     disabilities,
     registeredAt: registration.created_at ? new Date(registration.created_at) : null,
@@ -590,7 +591,7 @@ const exportFilteredExcel = async () => {
   exportError.value = ''
   try {
     const XLSX = await import('xlsx')
-    const baseHeaders = ['#', 'Full Name', 'Registration Code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Ethnicity', 'Disability', 'Registered At', 'Status', 'Checked-in Time']
+    const baseHeaders = ['#', 'Full Name', 'Registration Code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Gift received', 'Ethnicity', 'Disability', 'Registered At', 'Status', 'Checked-in Time']
     const headers = [...baseHeaders, ...dynamicColumns.value.map((field) => field.label)]
     const rowsOut = filteredRows.value.map((row, index) => [
       index + 1,
@@ -601,6 +602,7 @@ const exportFilteredExcel = async () => {
       row.gender || '-',
       row.age || '-',
       row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '',
+      row.gift,
       row.ethnicity || '-',
       row.disabilities.join(', ') || '-',
       row.registeredAt ? dateTimeLabel(row.registeredAt) : '-',
@@ -611,7 +613,7 @@ const exportFilteredExcel = async () => {
     const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rowsOut])
     worksheet['!cols'] = [
       { wch: 6 }, { wch: 28 }, { wch: 18 }, { wch: 28 }, { wch: 16 }, { wch: 12 },
-      { wch: 10 }, { wch: 12 }, { wch: 20 }, { wch: 30 }, { wch: 22 }, { wch: 16 }, { wch: 22 },
+      { wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 20 }, { wch: 30 }, { wch: 22 }, { wch: 16 }, { wch: 22 },
       ...dynamicColumns.value.map(() => ({ wch: 22 })),
     ]
     worksheet['!autofilter'] = { ref: `A1:${XLSX.utils.encode_col(headers.length - 1)}${rowsOut.length + 1}` }
@@ -641,8 +643,8 @@ const pdfTable = () => {
   return {
     title,
     subtitle: `${date}${date ? ' · ' : ''}${filteredRows.value.length} ${filteredRows.value.length === 1 ? 'attendee' : 'attendees'}`,
-    headers: ['#', 'Full name', 'Registration code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Status', 'Checked-in time', ...dynamicColumns.value.map((field) => field.label)],
-    rows: filteredRows.value.map((row, index) => [index + 1, row.name, row.code || '—', row.email || '—', row.phone || '—', row.gender || '—', row.age || '—', row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '', row.checkedInAt ? 'Checked in' : 'Not checked in', row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '—', ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)))]),
+    headers: ['#', 'Full name', 'Registration code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Gift received', 'Status', 'Checked-in time', ...dynamicColumns.value.map((field) => field.label)],
+    rows: filteredRows.value.map((row, index) => [index + 1, row.name, row.code || '—', row.email || '—', row.phone || '—', row.gender || '—', row.age || '—', row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '', row.gift || '—', row.checkedInAt ? 'Checked in' : 'Not checked in', row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '—', ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)))]),
   }
 }
 
@@ -921,6 +923,7 @@ onBeforeUnmount(() => {
                 <div><dt>Gender</dt><dd>{{ detailRow.gender || '—' }}</dd></div>
                 <div><dt>Age</dt><dd>{{ detailRow.age || '—' }}</dd></div>
                 <div v-if="detailRow.checkedInAt"><dt>Photo/Media consent</dt><dd>{{ detailRow.photoConsent ? 'Yes' : 'No' }}</dd></div>
+                <div v-if="detailRow.gift"><dt>Gift received</dt><dd>{{ detailRow.gift }}</dd></div>
                 <div><dt>Ethnicity</dt><dd>{{ detailRow.ethnicity || '—' }}</dd></div>
                 <div><dt>Disability</dt><dd>{{ detailRow.disabilities.join(', ') || 'None reported' }}</dd></div>
               </dl>

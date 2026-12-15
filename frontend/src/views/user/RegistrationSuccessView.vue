@@ -1,12 +1,12 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import UserLayout from '../../layouts/UserLayout.vue'
 import QRCodeDisplay from '../../components/QRCodeDisplay.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import LocationLink from '../../components/LocationLink.vue'
 import { useRegistrationStore } from '../../stores/registration'
-import { getRegistration } from '../../services/registrationService'
+import { answerAfterCheckIn, getRegistration } from '../../services/registrationService'
 import { buildPassImage } from '../../utils/passImage'
 import { formatDay, todayKey } from '../../utils/eventDays'
 
@@ -119,7 +119,85 @@ const steps = [
   { icon: 'check-circle', title: 'រួចរាល់ — បានចុះវត្តមាន / You’re checked in', km: 'ភ្លាមៗ មិនចាំបាច់ចុចអ្វីទៀតទេ។', text: 'Straight away — nothing else to tap.' },
 ]
 
-watch(() => route.query.id, loadRegistration, { immediate: true })
+/* ---------- Live check-in ----------
+   While the pass is open on an event day it isn't checked in for yet, re-read it quietly so a
+   scan at the entrance shows up here straight away, without a reload. */
+const POLL_MS = 8000
+const checkedInNow = ref('')
+const localKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const awaitingScan = computed(() => {
+  const r = registration.value
+  if (!r?.id || r.status === 'cancelled' || isPast.value) return false
+  const today = todayKey()
+  if (r.attendance_days?.length) return r.attendance_days.some((day) => day.date === today && !day.checked_in_at)
+  return !r.checked_in_at && !!startsAt.value && localKey(startsAt.value) <= today && today <= localKey(endsAt.value || startsAt.value)
+})
+let pollTimer
+let polling = false
+const refreshQuietly = async () => {
+  const r = registration.value
+  if (polling || !r?.id || document.hidden) return
+  polling = true
+  const version = requestVersion
+  try {
+    const { data } = await getRegistration(encodeURIComponent(r.id))
+    if (version !== requestVersion || !data.data || registration.value?.id !== data.data.id) return
+    if (data.data.checked_in_at && data.data.checked_in_at !== r.checked_in_at) checkedInNow.value = fmtTime(data.data.checked_in_at)
+    registration.value = data.data
+    store.current = data.data
+  } catch { /* try again on the next tick */ } finally {
+    polling = false
+  }
+}
+watch(awaitingScan, (waiting) => {
+  clearInterval(pollTimer)
+  if (waiting) pollTimer = setInterval(refreshQuietly, POLL_MS)
+}, { immediate: true })
+const onVisible = () => { if (!document.hidden && awaitingScan.value) refreshQuietly() }
+onMounted(() => document.addEventListener('visibilitychange', onVisible))
+onBeforeUnmount(() => { clearInterval(pollTimer); document.removeEventListener('visibilitychange', onVisible) })
+
+/* ---------- Questions after check-in (events that ask): photos on social media, and the gift ---------- */
+const hasCheckedIn = computed(() => Boolean(registration.value?.checked_in_at || registration.value?.attendance_days?.some((day) => day.checked_in_at)))
+const askAfter = computed(() => Boolean(registration.value?.ask_after_check_in) && hasCheckedIn.value && registration.value?.status !== 'cancelled')
+const answeredAfter = computed(() => Boolean(registration.value?.after_check_in_answered_at))
+const editingAnswers = ref(false)
+const answers = reactive({ photo_consent: null, gift_received: null })
+const answerError = ref('')
+const answerSaving = ref(false)
+const QUESTIONS = [
+  { key: 'photo_consent', icon: 'camera', km: 'តើយើងអាចបង្ហោះរូបថតរបស់អ្នកពីព្រឹត្តិការណ៍នេះ នៅលើបណ្ដាញសង្គមរបស់យើងបានទេ?', en: 'Can photos of you at this event be posted on our social media?', shortKm: 'រូបថតលើបណ្ដាញសង្គម', shortEn: 'Photos on social media', note: 'អ្នកអាចប្ដូរចម្លើយនេះពេលក្រោយ / You can change this later.' },
+  { key: 'gift_received', icon: 'gift', km: 'តើអ្នកបានទទួលអំណោយរបស់អ្នកហើយឬនៅ?', en: 'Did you receive your gift?', shortKm: 'ទទួលបានអំណោយ', shortEn: 'Gift received' },
+]
+const answeredCount = computed(() => QUESTIONS.filter((question) => answers[question.key] !== null).length)
+const yesNo = (value) => (value ? 'បាទ/ចាស / Yes' : 'ទេ / No')
+const changeAnswers = () => {
+  answers.photo_consent = registration.value.photo_consent ?? null
+  answers.gift_received = registration.value.gift_received ?? null
+  answerError.value = ''
+  editingAnswers.value = true
+}
+const saveAnswers = async () => {
+  if (answerSaving.value) return
+  if (answers.photo_consent === null || answers.gift_received === null) { answerError.value = 'សូមឆ្លើយសំណួរទាំងពីរ / Please answer both questions.'; return }
+  answerSaving.value = true
+  answerError.value = ''
+  try {
+    const { data } = await answerAfterCheckIn(registration.value.id, { ...answers })
+    registration.value = data.data
+    store.current = data.data
+    editingAnswers.value = false
+    flash('បានរក្សាទុកចម្លើយ / Answers saved — thank you!')
+  } catch (requestError) {
+    answerError.value = requestError.response
+      ? Object.values(requestError.response.data?.errors || {}).flat()[0] || requestError.response.data?.message || 'Your answers couldn’t be saved. Please try again.'
+      : 'We couldn’t reach the server. Check your connection and try again.'
+  } finally {
+    answerSaving.value = false
+  }
+}
+
+watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.value = false; loadRegistration() }, { immediate: true })
 </script>
 
 <template>
@@ -155,6 +233,75 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
           </div>
         </div>
 
+        <!-- Shown the moment staff scan this pass while it is open. -->
+        <div v-if="checkedInNow" class="rp-checked" role="status">
+          <span class="rp-checked__icon"><AppIcon name="check" :size="22" /></span>
+          <div>
+            <strong>បានចុះវត្តមានរួចរាល់! / You’re checked in!</strong>
+            <p>{{ checkedInNow }}<template v-if="multiDay && registration.check_in_day"> · ថ្ងៃទី {{ registration.check_in_day.day_number }} / Day {{ registration.check_in_day.day_number }}</template> — សូមស្វាគមន៍ / Welcome!</p>
+          </div>
+        </div>
+
+        <!-- After check-in: two Yes/No questions, when the event asks them. -->
+        <section v-if="askAfter && (!answeredAfter || editingAnswers)" class="rp-ask" aria-labelledby="rp-ask-title">
+          <header class="rp-ask__head">
+            <span class="rp-ask__badge" aria-hidden="true"><AppIcon name="check-circle" :size="22" /></span>
+            <div class="rp-ask__title">
+              <h2 id="rp-ask-title">សំណួរខ្លីៗពីរ<span>Two quick questions</span></h2>
+              <p>{{ editingAnswers ? 'ប្ដូរចម្លើយរបស់អ្នក / Update your answers' : 'អ្នកបានចុះវត្តមានហើយ — ឆ្លើយដើម្បីបញ្ចប់ / You’re checked in — answer to finish' }}</p>
+            </div>
+            <span class="rp-ask__count" role="status" :aria-label="`${answeredCount} of 2 answered`">{{ answeredCount }}/2</span>
+          </header>
+          <div class="rp-ask__progress" aria-hidden="true"><span :style="{ width: `${answeredCount * 50}%` }" /></div>
+
+          <form class="rp-ask__form" novalidate @submit.prevent="saveAnswers">
+            <fieldset v-for="(question, index) in QUESTIONS" :key="question.key" class="rp-ask__q" :class="{ 'is-answered': answers[question.key] !== null }">
+              <legend>
+                <span class="rp-ask__icon" aria-hidden="true"><AppIcon :name="answers[question.key] !== null ? 'check' : question.icon" :size="18" /></span>
+                <span class="rp-ask__text">
+                  <span class="rp-ask__step">សំណួរ {{ index + 1 }} · Question {{ index + 1 }}</span>
+                  <span lang="km" class="rp-ask__km">{{ question.km }}</span>
+                  <span class="rp-ask__en">{{ question.en }}</span>
+                </span>
+              </legend>
+              <div class="rp-ask__choices">
+                <label v-for="choice in [true, false]" :key="String(choice)" class="rp-ask__choice" :class="[choice ? 'is-yes' : 'is-no', { 'is-on': answers[question.key] === choice }]">
+                  <input v-model="answers[question.key]" type="radio" :name="question.key" :value="choice" />
+                  <span class="rp-ask__dot" aria-hidden="true"><AppIcon :name="choice ? 'check' : 'x'" :size="14" /></span>
+                  <span class="rp-ask__word"><span lang="km">{{ choice ? 'បាទ/ចាស' : 'ទេ' }}</span><small>{{ choice ? 'Yes' : 'No' }}</small></span>
+                </label>
+              </div>
+              <p v-if="question.note" class="rp-ask__note">{{ question.note }}</p>
+            </fieldset>
+
+            <p v-if="answerError" class="rp-ask__error" role="alert"><AppIcon name="alert-circle" :size="16" />{{ answerError }}</p>
+            <div class="rp-ask__actions">
+              <button v-if="editingAnswers" type="button" class="rp-btn rp-btn--ghost" :disabled="answerSaving" @click="editingAnswers = false">បោះបង់ / Cancel</button>
+              <button type="submit" class="rp-btn rp-btn--primary rp-ask__save" :disabled="answerSaving || answeredCount < QUESTIONS.length" :aria-busy="answerSaving" aria-describedby="rp-ask-hint">
+                <AppIcon name="check" :size="17" />{{ answerSaving ? 'កំពុងរក្សាទុក… / Saving…' : 'រក្សាទុកចម្លើយ / Save answers' }}
+              </button>
+            </div>
+            <p v-if="answeredCount < QUESTIONS.length" id="rp-ask-hint" class="rp-ask__hint">ឆ្លើយសំណួរទាំងពីរ ដើម្បីរក្សាទុក / Answer both questions to save</p>
+          </form>
+        </section>
+
+        <section v-else-if="askAfter" class="rp-ask rp-ask--done" aria-labelledby="rp-ask-done-title">
+          <header class="rp-ask__head">
+            <span class="rp-ask__badge" aria-hidden="true"><AppIcon name="check" :size="20" /></span>
+            <div class="rp-ask__title">
+              <h2 id="rp-ask-done-title">អរគុណ!<span>Thank you — your answers are saved</span></h2>
+            </div>
+            <button type="button" class="rp-btn rp-btn--ghost rp-ask__change" @click="changeAnswers"><AppIcon name="pen" :size="14" />ប្ដូរ / Change</button>
+          </header>
+          <ul class="rp-ask__summary">
+            <li v-for="question in QUESTIONS" :key="question.key">
+              <span class="rp-ask__icon" aria-hidden="true"><AppIcon :name="question.icon" :size="16" /></span>
+              <span class="rp-ask__text"><span lang="km" class="rp-ask__km">{{ question.shortKm }}</span><span class="rp-ask__en">{{ question.shortEn }}</span></span>
+              <strong :class="registration[question.key] ? 'is-yes' : 'is-no'"><AppIcon :name="registration[question.key] ? 'check' : 'x'" :size="13" />{{ yesNo(registration[question.key]) }}</strong>
+            </li>
+          </ul>
+        </section>
+
         <!-- The pass: event on top, QR code in the middle, details below the tear line. -->
         <article class="rp-pass" aria-label="Event pass">
           <header class="rp-pass__top">
@@ -176,6 +323,7 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
             <p class="rp-hint"><span lang="km">{{ multiDay ? 'សូមបង្ហាញកូដនេះនៅច្រកចូល — កូដដដែលប្រើបានគ្រប់ថ្ងៃ។' : 'សូមបង្ហាញកូដនេះនៅច្រកចូល។' }}</span><span class="rp-en">{{ multiDay ? 'Show this at the entrance — the same code works every day.' : 'Show this at the entrance.' }}</span></p>
             <button v-if="qrValue" type="button" class="rp-btn rp-btn--primary rp-download" @click="downloadQr"><AppIcon name="download" :size="17" />ទាញយកប័ណ្ណ / Download pass</button>
             <p class="rp-notice" role="status">{{ notice }}</p>
+            <p v-if="awaitingScan" class="rp-live"><i aria-hidden="true" />ទំព័រនេះនឹងបង្ហាញភ្លាមៗពេលអ្នកត្រូវបានស្កេន / This page updates as soon as you’re scanned</p>
           </div>
 
           <div class="rp-pass__tear" aria-hidden="true" />
@@ -230,6 +378,82 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 </template>
 
 <style scoped>
+/* Questions after check-in */
+.rp-ask { overflow: hidden; margin: 0 0 16px; border: 1px solid #cdeadf; border-radius: 20px; background: #fff; box-shadow: 0 18px 40px -28px rgba(11, 127, 98, .6); }
+.rp-ask__head { display: flex; align-items: center; gap: 14px; padding: 18px 20px 16px; background: linear-gradient(135deg, #eaf8f2 0%, #fff 75%); }
+.rp-ask__badge { display: grid; flex: none; width: 44px; height: 44px; place-items: center; border-radius: 14px; background: var(--rp-brand); color: #fff; box-shadow: 0 8px 18px -8px rgba(11, 127, 98, .7); }
+.rp-ask__title { flex: 1; min-width: 0; }
+.rp-ask__title h2 { margin: 0; font-size: 1.12rem; font-weight: 750; line-height: 1.35; }
+.rp-ask__title h2 span { display: block; color: var(--rp-text); font-size: .86rem; font-weight: 600; letter-spacing: 0; }
+.rp-ask__title p { margin: 4px 0 0; color: var(--rp-muted); font-size: .82rem; line-height: 1.45; }
+.rp-ask__count { flex: none; align-self: flex-start; padding: 4px 10px; border: 1px solid #cdeadf; border-radius: 999px; background: #fff; color: var(--rp-brand-dark); font-size: .8rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.rp-ask__progress { height: 4px; background: #e3f1eb; }
+.rp-ask__progress span { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--rp-brand); transition: width .3s ease; }
+
+.rp-ask__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px 20px 20px; }
+/* Khmer sentences have no spaces to break at; let them wrap instead of widening the card. */
+.rp-ask__km, .rp-ask__en, .rp-ask__title, .rp-ask__note { overflow-wrap: anywhere; }
+.rp-ask__q { min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--rp-line); border-radius: 16px; background: #fbfcfd; transition: border-color .2s ease, background-color .2s ease; }
+.rp-ask__q.is-answered { border-color: #cdeadf; background: #f6fbf9; }
+.rp-ask__q legend { float: left; display: flex; width: 100%; gap: 12px; margin: 0 0 12px; padding: 0; }
+.rp-ask__icon { display: grid; flex: none; width: 36px; height: 36px; place-items: center; border-radius: 11px; background: var(--rp-brand-soft); color: var(--rp-brand); transition: background-color .2s ease, color .2s ease; }
+.rp-ask__q.is-answered .rp-ask__icon { background: var(--rp-brand); color: #fff; }
+.rp-ask__text { display: grid; min-width: 0; gap: 2px; }
+.rp-ask__step { color: var(--rp-brand); font-size: .72rem; font-weight: 750; letter-spacing: .02em; }
+.rp-ask__km { color: var(--rp-ink); font-weight: 700; line-height: 1.55; }
+.rp-ask__en { color: var(--rp-text); font-size: .88rem; line-height: 1.45; }
+
+.rp-ask__choices { clear: both; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rp-ask__choice { position: relative; display: flex; min-height: 54px; align-items: center; gap: 10px; margin: 0; padding: 8px 14px; border: 1.5px solid #d5e0ea; border-radius: 14px; background: #fff; color: var(--rp-ink); font-weight: 700; cursor: pointer; transition: border-color .15s ease, background-color .15s ease, color .15s ease, box-shadow .15s ease; }
+.rp-ask__choice input { position: absolute; opacity: 0; pointer-events: none; }
+.rp-ask__choice:hover { border-color: #9fd8c4; box-shadow: 0 4px 12px -8px rgba(23, 54, 95, .35); }
+.rp-ask__choice:has(input:focus-visible) { outline: 3px solid rgba(11, 127, 98, .3); outline-offset: 2px; }
+.rp-ask__dot { display: grid; flex: none; width: 26px; height: 26px; place-items: center; border: 1.5px solid #c9d6e2; border-radius: 50%; color: #94a3b8; transition: inherit; }
+.rp-ask__word { display: grid; line-height: 1.2; }
+.rp-ask__word small { font-size: .76rem; font-weight: 600; opacity: .8; }
+.rp-ask__choice.is-yes.is-on { border-color: var(--rp-brand); background: var(--rp-brand); color: #fff; box-shadow: 0 8px 18px -8px rgba(11, 127, 98, .6); }
+.rp-ask__choice.is-no.is-on { border-color: #334155; background: #334155; color: #fff; box-shadow: 0 8px 18px -8px rgba(51, 65, 85, .55); }
+.rp-ask__choice.is-on .rp-ask__dot { border-color: #fff; background: #fff; }
+.rp-ask__choice.is-yes.is-on .rp-ask__dot { color: var(--rp-brand); }
+.rp-ask__choice.is-no.is-on .rp-ask__dot { color: #334155; }
+.rp-ask__note { clear: both; margin: 10px 0 0; color: var(--rp-muted); font-size: .76rem; }
+
+.rp-ask__error { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: #fef4f3; color: #b42318; font-size: .86rem; font-weight: 600; }
+.rp-ask__actions { display: flex; gap: 10px; margin-top: 4px; }
+.rp-ask__save { flex: 1; min-height: 50px; font-size: .95rem; }
+.rp-ask__save:disabled { background: #a9cfc2; box-shadow: none; cursor: not-allowed; }
+.rp-ask__hint { margin: -4px 0 0; color: var(--rp-muted); font-size: .78rem; text-align: center; }
+
+.rp-ask--done .rp-ask__head { padding-bottom: 12px; }
+.rp-ask__change { flex: none; min-height: 36px; padding: 0 12px; font-size: .82rem; }
+.rp-ask__summary { display: grid; gap: 8px; margin: 0; padding: 4px 20px 18px; list-style: none; }
+.rp-ask__summary li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--rp-line); border-radius: 14px; background: #fbfcfd; }
+.rp-ask__summary .rp-ask__km { font-size: .9rem; line-height: 1.4; }
+.rp-ask__summary .rp-ask__en { font-size: .8rem; }
+.rp-ask__summary strong { display: inline-flex; flex: none; align-items: center; gap: 5px; margin-left: auto; padding: 4px 10px; border-radius: 999px; font-size: .78rem; }
+.rp-ask__summary strong.is-yes { background: var(--rp-brand-soft); color: #075e48; }
+.rp-ask__summary strong.is-no { background: #eef2f6; color: #475569; }
+
+@media (max-width: 480px) {
+  .rp-ask__head { padding: 16px 16px 14px; gap: 12px; }
+  .rp-ask__badge { width: 40px; height: 40px; }
+  .rp-ask__form { padding: 14px 14px 16px; }
+  .rp-ask__q { padding: 12px; }
+  .rp-ask__choice { padding: 8px 10px; }
+  .rp-ask__summary { padding: 4px 14px 16px; }
+  .rp-ask__actions { flex-direction: column-reverse; }
+  .rp-ask__save { white-space: normal; }
+}
+@media (prefers-reduced-motion: reduce) { .rp-ask__progress span, .rp-ask__q, .rp-ask__icon, .rp-ask__choice { transition: none; } }
+.rp-checked { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; padding: 16px 18px; border: 1px solid #9fd8c4; border-radius: 16px; background: linear-gradient(135deg, #e8f7f1, #f4fbf8); color: #075e48; animation: rp-pop .45s cubic-bezier(.2, .9, .3, 1.3); }
+.rp-checked__icon { display: grid; flex: none; width: 44px; height: 44px; place-items: center; border-radius: 50%; background: #0b7f62; color: #fff; box-shadow: 0 0 0 6px rgba(11, 127, 98, .14); }
+.rp-checked strong { display: block; color: #064e3b; font-size: 1.02rem; }
+.rp-checked p { margin: 2px 0 0; font-size: .88rem; }
+.rp-live { display: inline-flex; align-items: center; gap: 8px; margin: 4px 0 0; color: var(--rp-muted); font-size: .78rem; text-align: center; }
+.rp-live i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #10b981; animation: rp-pulse 1.6s ease-in-out infinite; }
+@keyframes rp-pop { from { opacity: 0; transform: scale(.94) translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes rp-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, .45); } 50% { box-shadow: 0 0 0 5px rgba(16, 185, 129, 0); } }
+@media (prefers-reduced-motion: reduce) { .rp-checked, .rp-live i { animation: none; } }
 .rp { --rp-ink: #17365f; --rp-text: #3d5470; --rp-muted: #6b8099; --rp-line: #dfe7ef; --rp-soft: #f6f9fc; --rp-page: #f4f7fa; --rp-brand: #0b7f62; --rp-brand-dark: #086a51; --rp-brand-soft: #e8f5f0; width: min(100% - 32px, 560px); margin: 0 auto; padding: 24px 0 56px; color: var(--rp-text); font-size: 15px; line-height: 1.5; }
 .rp button { margin: 0; }
 .rp h1, .rp h2 { color: var(--rp-ink); letter-spacing: -.01em; }
@@ -298,6 +522,12 @@ watch(() => route.query.id, loadRegistration, { immediate: true })
 .rp-days li.is-in small { color: var(--rp-brand-dark); }
 .rp-days li.is-wait small { color: #8a5a06; }
 .rp-days li.is-off small { color: #b42318; }
+/* Phones: the day on one line, its status underneath, instead of squeezing both side by side. */
+@media (max-width: 480px) {
+  .rp-days li { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .rp-days li span { flex-wrap: nowrap; }
+  .rp-days li b { white-space: nowrap; }
+}
 .rp-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; }
 /* Khmer and English labels can be long: let them wrap instead of running out of the button. */
 .rp-actions .rp-btn { padding: 8px 10px; line-height: 1.3; text-align: center; white-space: normal; }

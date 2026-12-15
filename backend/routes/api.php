@@ -35,7 +35,7 @@ Route::get('/events/{event}', [EventController::class, 'show']);
 Route::get('/events/{event}/form', [EventController::class, 'form']);
 Route::get('/settings', [SystemSettingsController::class, 'show']);
 
-Route::middleware('auth:sanctum')->group(function (): void {
+Route::middleware(['auth:sanctum', 'password.changed'])->group(function (): void {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::get('/me', [UserController::class, 'show']);
     Route::get('/me/profile-photo', [UserController::class, 'profilePhoto']);
@@ -45,6 +45,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
     Route::get('/registrations/{registration}', [RegistrationController::class, 'show']);
     Route::get('/registrations/{registration}/qr', [RegistrationController::class, 'qr']);
     Route::put('/registrations/{registration}', [RegistrationController::class, 'update']);
+    Route::put('/registrations/{registration}/after-check-in', [RegistrationController::class, 'answerAfterCheckIn'])->middleware('throttle:30,1');
     Route::delete('/registrations/{registration}', [RegistrationController::class, 'destroy']);
     Route::post('/check-ins', [CheckInController::class, 'store'])->middleware('throttle:120,1');
     Route::post('/check-ins/preview', [CheckInController::class, 'preview']);
@@ -97,6 +98,22 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('/contracts/{contract}/file', [ContractController::class, 'file']);
     });
 
+    // Every staff role: the top-bar notifications and Finance Management in the Personnel Portal.
+    Route::middleware('can:use-personnel-portal')->prefix('admin')->group(function (): void {
+        Route::get('/notifications', [AdminController::class, 'notifications']);
+        Route::get('/finance-vouchers', [FinanceVoucherController::class, 'index']);
+        Route::post('/finance-vouchers', [FinanceVoucherController::class, 'store']);
+        Route::get('/finance-vouchers/{financeVoucher}', [FinanceVoucherController::class, 'show']);
+        Route::put('/finance-vouchers/{financeVoucher}', [FinanceVoucherController::class, 'update']);
+        Route::patch('/finance-vouchers/{financeVoucher}/workflow', [FinanceVoucherController::class, 'transition']);
+        Route::get('/finance-budgets', [FinanceBudgetController::class, 'index']);
+        Route::post('/finance-budgets', [FinanceBudgetController::class, 'store']);
+        Route::put('/finance-budgets/{financeBudget}', [FinanceBudgetController::class, 'update']);
+        Route::patch('/finance-budgets/{financeBudget}/workflow', [FinanceBudgetController::class, 'transition']);
+        Route::get('/finance-reports', [FinanceReportController::class, 'index']);
+    });
+
+    // Event pages: Master Admins and Event Admins only, matching the website.
     Route::middleware('can:manage-events')->prefix('admin')->group(function (): void {
         Route::match(['get', 'post'], '/check-ins/lookup', [CheckInController::class, 'lookup']);
         Route::post('/check-ins/search', [CheckInController::class, 'search']);
@@ -116,18 +133,7 @@ Route::middleware('auth:sanctum')->group(function (): void {
         Route::patch('/events/{event}/close', [EventController::class, 'close'])->middleware('can:update,event');
         Route::patch('/events/{event}/cancel', [EventController::class, 'cancel'])->middleware('can:update,event');
         Route::delete('/events/{event}', [EventController::class, 'destroy'])->middleware('can:delete,event');
-        Route::get('/finance-vouchers', [FinanceVoucherController::class, 'index']);
-        Route::post('/finance-vouchers', [FinanceVoucherController::class, 'store']);
-        Route::get('/finance-vouchers/{financeVoucher}', [FinanceVoucherController::class, 'show']);
-        Route::put('/finance-vouchers/{financeVoucher}', [FinanceVoucherController::class, 'update']);
-        Route::patch('/finance-vouchers/{financeVoucher}/workflow', [FinanceVoucherController::class, 'transition']);
-        Route::get('/finance-budgets', [FinanceBudgetController::class, 'index']);
-        Route::post('/finance-budgets', [FinanceBudgetController::class, 'store']);
-        Route::put('/finance-budgets/{financeBudget}', [FinanceBudgetController::class, 'update']);
-        Route::patch('/finance-budgets/{financeBudget}/workflow', [FinanceBudgetController::class, 'transition']);
-        Route::get('/finance-reports', [FinanceReportController::class, 'index']);
         Route::get('/dashboard', [AdminController::class, 'dashboard']);
-        Route::get('/notifications', [AdminController::class, 'notifications']);
         Route::get('/reports', [AdminController::class, 'reports']);
         Route::get('/events/{event}/report-attendees', [AdminController::class, 'eventReportAttendees'])->middleware('can:view,event');
         Route::get('/users', [AdminController::class, 'users']);

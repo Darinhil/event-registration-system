@@ -421,7 +421,7 @@ class CheckInFlowTest extends TestCase
 
     public function test_non_master_staff_can_only_check_in_to_their_own_events(): void
     {
-        $officer = User::factory()->create(['role' => 'officer_1']);
+        $officer = User::factory()->create(['role' => 'event_admin']);
         $own = Event::create([...$this->event()->only(['name', 'starts_at', 'ends_at', 'location', 'capacity', 'status']), 'enabled_fields' => [], 'created_by' => $officer->id]);
         $foreign = $this->register(User::factory()->create(), $this->event());
         $mine = $this->register(User::factory()->create(), $own);

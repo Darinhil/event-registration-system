@@ -13,7 +13,7 @@ class Registration extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['user_id', 'event_id', 'form_data', 'registration_code', 'event_name', 'event_date', 'event_location', 'full_name', 'gender', 'age', 'phone', 'email', 'organization', 'profile_photo', 'emergency_contact_name', 'emergency_contact_phone', 'age_group', 'disability_type', 'address', 'business_entity', 'position', 'telephone', 'photo_consent', 'signature', 'qr_token', 'status'];
+    protected $fillable = ['user_id', 'event_id', 'form_data', 'registration_code', 'event_name', 'event_date', 'event_location', 'full_name', 'gender', 'age', 'phone', 'email', 'organization', 'profile_photo', 'emergency_contact_name', 'emergency_contact_phone', 'age_group', 'disability_type', 'address', 'business_entity', 'position', 'telephone', 'photo_consent', 'gift_received', 'after_check_in_answered_at', 'signature', 'qr_token', 'status'];
 
     protected $appends = [];
 
@@ -27,7 +27,7 @@ class Registration extends Model
 
     protected function casts(): array
     {
-        return ['event_date' => 'datetime', 'photo_consent' => 'boolean', 'age' => 'integer', 'form_data' => 'array'];
+        return ['event_date' => 'datetime', 'photo_consent' => 'boolean', 'gift_received' => 'boolean', 'after_check_in_answered_at' => 'datetime', 'age' => 'integer', 'form_data' => 'array'];
     }
 
     public function user(): BelongsTo { return $this->belongsTo(User::class); }

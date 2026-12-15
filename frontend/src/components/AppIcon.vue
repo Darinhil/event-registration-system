@@ -16,6 +16,15 @@ defineProps({
     <template v-else-if="name === 'users'">
       <circle cx="9" cy="8" r="3" /><path d="M3.5 19c.5-3 2.3-4.5 5.5-4.5s5 1.5 5.5 4.5" /><path d="M15 5.5a3 3 0 0 1 0 5.8M17 14.8c2.1.5 3.3 1.8 3.6 4.2" />
     </template>
+    <template v-else-if="name === 'sidebar'">
+      <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16M5.5 8h1.5M5.5 11h1.5" />
+    </template>
+    <template v-else-if="name === 'gift'">
+      <rect x="3.5" y="8" width="17" height="4" rx="1" /><path d="M12 8v12.5M19 12v6.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V12M7.5 8a2.5 2.5 0 0 1 0-5C10.5 3 12 8 12 8s1.5-5 4.5-5a2.5 2.5 0 0 1 0 5" />
+    </template>
+    <template v-else-if="name === 'camera'">
+      <path d="M14.5 4.5h-5L7.6 7H4.5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h15a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3.1Z" /><circle cx="12" cy="13" r="3.5" />
+    </template>
     <template v-else-if="name === 'clock'">
       <circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" />
     </template>

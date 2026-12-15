@@ -35,7 +35,7 @@ const selectedId = ref(null)
 const activeTab = ref('builder') // builder | settings | publish
 const settings = reactive({
   registration_start: '', registration_end: '', max_participants: null,
-  one_per_account: true, allow_user_edit: true,
+  one_per_account: true, allow_user_edit: true, ask_after_check_in: false,
   success_message: 'Thank you! Your registration has been received.',
   show_privacy_policy: false, require_agreement: false, terms_url: '',
 })
@@ -1069,6 +1069,17 @@ const goWorkflow = (key) => { if (key === 'preview') openPreview(); else activeT
               <span class="fb-switch-ui" aria-hidden="true"></span>
               <span><strong>Let attendees edit their answers</strong><small>Until registration closes.</small></span>
             </label>
+          </section>
+
+          <section class="fb-panel fb-section">
+            <h2>After check-in</h2>
+            <p class="fb-section-lead">Questions attendees answer on their pass once they’re checked in.</p>
+            <label class="fb-switch">
+              <input v-model="settings.ask_after_check_in" type="checkbox" @change="touch" />
+              <span class="fb-switch-ui" aria-hidden="true"></span>
+              <span><strong>Ask about photos and the gift</strong><small>“Can photos of you be posted on our social media?” and “Did you receive your gift?” — both Yes or No.</small></span>
+            </label>
+            <p v-if="settings.ask_after_check_in" class="fb-hint">Answers show on the check-in desk and in the registrant export. A photo answer replaces the one from the registration form.</p>
           </section>
 
           <section class="fb-panel fb-section">

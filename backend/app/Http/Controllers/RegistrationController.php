@@ -24,6 +24,23 @@ class RegistrationController extends Controller
 
         return new RegistrationResource($registration);
     }
+    /** After check-in, events that ask it let the attendee say whether photos of them may be posted, and whether they got the gift. */
+    public function answerAfterCheckIn(Request $request, Registration $registration): RegistrationResource
+    {
+        abort_unless($request->user()->id === $registration->user_id, 403, 'You can only answer for your own registration.');
+        abort_unless($registration->event?->form_config['settings']['ask_after_check_in'] ?? false, 422, 'This event doesn’t ask these questions.');
+        if (! $registration->checkIns()->exists()) throw ValidationException::withMessages(['registration' => 'You can answer these once you’ve checked in.']);
+
+        $data = $request->validate(['photo_consent' => ['required', 'boolean'], 'gift_received' => ['required', 'boolean']], [
+            'photo_consent.required' => 'Choose yes or no for photos on social media.',
+            'gift_received.required' => 'Choose yes or no for the gift.',
+        ]);
+        $registration->update([...$data, 'after_check_in_answered_at' => now()]);
+
+        $registration->load('checkIns', 'event');
+        $registration->append_form_values();
+        return new RegistrationResource($registration);
+    }
     public function update(RegistrationRequest $request, Registration $registration): RegistrationResource
     {
         abort_unless($request->user()->id === $registration->user_id, 403, 'You can only edit your own registration.');

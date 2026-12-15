@@ -433,6 +433,8 @@ class AdminController extends Controller
                 'email' => $registration->email ?: $registration->user?->email,
                 'phone' => $registration->phone ?: $registration->user?->phone,
                 'photo_consent' => (bool) $registration->photo_consent,
+                'gift_received' => $registration->gift_received,
+                'answered_after_check_in' => $registration->after_check_in_answered_at !== null,
                 'checked_in_by' => $checkIn->staff?->name,
             ]))
             ->sortByDesc('checked_in_at')
@@ -444,6 +446,13 @@ class AdminController extends Controller
         return response()->json(['data' => [
             'event' => ['id' => $event->id, 'name' => $event->name, 'starts_at' => $event->starts_at?->toIso8601String(), 'location' => $event->location, 'capacity' => $event->capacity, 'check_in_qr_token' => $event->checkInQrToken()],
             'summary' => ['expected' => $total, 'checked_in' => $checkedIn, 'remaining' => max($total - $checkedIn, 0), 'rate' => $total ? round($checkedIn / $total * 1000) / 10 : 0],
+            // Answers attendees gave on their pass after checking in, for events that ask.
+            'after_check_in' => [
+                'enabled' => (bool) ($event->form_config['settings']['ask_after_check_in'] ?? false),
+                'answered' => $registrations->whereNotNull('after_check_in_answered_at')->count(),
+                'photos_yes' => $registrations->whereNotNull('after_check_in_answered_at')->where('photo_consent', true)->count(),
+                'gift_yes' => $registrations->where('gift_received', true)->count(),
+            ],
             'date' => $date,
             'days' => $this->eventDays($event, $total, $this->presentByEventDay([$event->id])[$event->id] ?? []),
             'check_ins' => $checkIns,
@@ -458,32 +467,64 @@ class AdminController extends Controller
 
     public function adminAccounts(): JsonResponse
     {
-        return response()->json(['data' => User::whereIn('role', User::STAFF_ROLES)->latest()->get()]);
+        return response()->json(['data' => User::whereIn('role', User::STAFF_ROLES)->latest()->get()->map(fn (User $user) => $this->presentAccount($user))]);
     }
 
     public function createAdminAccount(\Illuminate\Http\Request $request): JsonResponse
     {
+        // One account per email however it is typed: "Dara@Example.org" is dara@example.org.
+        if (is_string($request->input('email'))) $request->merge(['email' => mb_strtolower(trim($request->input('email')))]);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'email' => ['required', 'email', 'unique:users,email'],
+            'email' => ['required', 'email', 'max:255', function (string $attribute, mixed $value, \Closure $fail): void {
+                $existing = User::whereRaw('lower(email) = ?', [$value])->first();
+                if ($existing) $fail($existing->isStaff() ? 'This email already has an admin account.' : 'This email belongs to an attendee account. Use a different work email.');
+            }],
+            'phone' => ['nullable', 'string', 'max:30', ...$this->phoneRules()],
             'password' => ['required', 'string', 'min:8'],
             'role' => ['required', Rule::in(User::STAFF_ROLES)],
+            'must_change_password' => ['sometimes', 'boolean'],
         ]);
-        $user = User::create($data);
-        return response()->json(['data' => $user], 201);
+        $user = User::create([...$data, 'name' => trim($data['name']), 'must_change_password' => $data['must_change_password'] ?? true]);
+        return response()->json(['data' => $this->presentAccount($user)], 201);
     }
 
     public function updateAdminAccount(\Illuminate\Http\Request $request, User $user): JsonResponse
     {
         abort_unless($user->isStaff(), 404);
-        $data = $request->validate(['name' => ['sometimes', 'required', 'string', 'max:100'], 'role' => ['sometimes', 'required', Rule::in(User::STAFF_ROLES)], 'password' => ['sometimes', 'nullable', 'string', 'min:8']]);
+        $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:100'],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:30', ...$this->phoneRules($user)],
+            'role' => ['sometimes', 'required', Rule::in(User::STAFF_ROLES)],
+            'password' => ['sometimes', 'nullable', 'string', 'min:8'],
+            'must_change_password' => ['sometimes', 'boolean'],
+        ]);
         if (array_key_exists('password', $data) && ! $data['password']) unset($data['password']);
         // Only Master Admins reach this route, so blocking self-demotion also guarantees one always remains.
         abort_if(isset($data['role']) && $data['role'] !== $user->role && $request->user()->is($user), 422, 'You cannot change your own role.');
+        // Your own password is changed on your profile page, where the current one is asked for.
+        abort_if((isset($data['password']) || isset($data['must_change_password'])) && $request->user()->is($user), 422, 'Change your own password from your profile.');
+        // A password set by an admin is one the admin knows, so by default the person must replace it.
+        if (isset($data['password']) && ! isset($data['must_change_password'])) $data['must_change_password'] = true;
         $user->update($data);
         // A reset password must lock out whoever had the old one.
-        if (isset($data['password']) && ! $request->user()->is($user)) $user->tokens()->delete();
-        return response()->json(['data' => $user->fresh()]);
+        if (isset($data['password'])) $user->tokens()->delete();
+        return response()->json(['data' => $this->presentAccount($user->fresh())]);
+    }
+
+    /** What the Admin Accounts page needs: no personnel or personal records. */
+    private function presentAccount(User $user): array
+    {
+        return $user->only(['id', 'name', 'email', 'phone', 'role', 'must_change_password', 'created_at']);
+    }
+
+    /** A phone number in the same shape sign-up accepts, used by no other account however it is written. */
+    private function phoneRules(?User $ignore = null): array
+    {
+        return ['regex:/^[+]?[0-9][0-9\s().-]{7,24}$/', function (string $attribute, mixed $value, \Closure $fail) use ($ignore): void {
+            $taken = User::where('phone_normalized', \App\Support\Identity::phone($value))->when($ignore, fn ($query) => $query->whereKeyNot($ignore->id))->exists();
+            if ($taken) $fail('Another account already uses this phone number.');
+        }];
     }
 
     public function deleteAdminAccount(\Illuminate\Http\Request $request, User $user): JsonResponse

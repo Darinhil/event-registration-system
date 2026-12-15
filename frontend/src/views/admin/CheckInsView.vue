@@ -27,6 +27,9 @@ let deskRequest = 0
 const selectedEvent = computed(() => events.value.find((event) => String(event.id) === String(selectedEventId.value)) || null)
 const phase = computed(() => selectedEvent.value ? eventPhase(selectedEvent.value) : 'unscheduled')
 const summary = computed(() => desk.value?.summary || null)
+// Answers attendees give on their pass after checking in, when the event asks.
+const afterCheckIn = computed(() => desk.value?.after_check_in || null)
+const giftLabel = (item) => (item.gift_received === true ? 'Yes' : item.gift_received === false ? 'No' : 'Not answered')
 // People register once and check in once per day with the same QR code. The desk shows one day
 // at a time (today while the event is on); '' lets the server choose, 'all' shows every day.
 const deskDate = ref('')
@@ -382,8 +385,8 @@ const regenerate = async () => {
 
 // ----- Log export -----
 const exportLog = () => {
-  const header = ['Attendee', 'Registration code', 'Day', 'Email', 'Phone', 'Photo/Media', 'Check-in date', 'Check-in time', 'Checked in by']
-  const rows = recentCheckIns.value.map((item) => [item.name, item.registration_code, item.day_number ? `Day ${item.day_number} (${item.attendance_date})` : item.attendance_date || '', item.email, item.phone, item.photo_consent ? 'Yes' : 'No', checkInParts(item.checked_in_at).date, checkInParts(item.checked_in_at).time, item.checked_in_by])
+  const header = ['Attendee', 'Registration code', 'Day', 'Email', 'Phone', 'Photo/Media', ...(afterCheckIn.value?.enabled ? ['Gift received'] : []), 'Check-in date', 'Check-in time', 'Checked in by']
+  const rows = recentCheckIns.value.map((item) => [item.name, item.registration_code, item.day_number ? `Day ${item.day_number} (${item.attendance_date})` : item.attendance_date || '', item.email, item.phone, item.photo_consent ? 'Yes' : 'No', ...(afterCheckIn.value?.enabled ? [giftLabel(item)] : []), checkInParts(item.checked_in_at).date, checkInParts(item.checked_in_at).time, item.checked_in_by])
   const blob = new Blob(['﻿' + toCsv(header, rows)], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -465,6 +468,10 @@ onBeforeUnmount(() => { cameraOn.value = false })
             <span class="ck-progress" role="progressbar" aria-label="Attendance" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="checkInRate"><span :style="{ width: `${checkInRate}%` }" /></span>
           </div>
         </div>
+        <p v-if="afterCheckIn?.enabled && !deskLoading && summary" class="ck-answers">
+          <AppIcon name="check-circle" :size="16" />
+          <span><strong>After check-in answers:</strong> {{ afterCheckIn.answered }} answered · {{ afterCheckIn.photos_yes }} OK with photos on social media · {{ afterCheckIn.gift_yes }} received the gift</span>
+        </p>
         <p v-if="deskError" class="ck-alert ck-alert--error ck-event__error" role="alert">
           <AppIcon name="alert-circle" :size="18" /><span>{{ deskError }}</span>
           <button type="button" class="ck-btn ck-btn--ghost ck-btn--sm" @click="loadDesk()">Try again</button>
@@ -705,6 +712,7 @@ onBeforeUnmount(() => { cameraOn.value = false })
               <span class="ck-log__meta">
                 <small>{{ item.registration_code }}<template v-if="item.checked_in_by"> · by {{ item.checked_in_by }}</template></small>
                 <span class="ck-log__consent" :class="item.photo_consent ? 'is-yes' : 'is-no'">Photo/Media: {{ item.photo_consent ? 'Yes' : 'No' }}</span>
+                <span v-if="afterCheckIn?.enabled" class="ck-log__consent" :class="item.gift_received === true ? 'is-yes' : 'is-no'">Gift: {{ giftLabel(item) }}</span>
               </span>
             </span>
             <time :datetime="item.checked_in_at">{{ shortTime(item.checked_in_at) }}</time>

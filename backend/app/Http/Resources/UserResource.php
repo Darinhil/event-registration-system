@@ -22,6 +22,7 @@ class UserResource extends JsonResource
             'professional_qualifications' => $this->professional_qualifications,
             'family_information' => $this->family_information,
             'role' => $this->role,
+            'must_change_password' => (bool) $this->must_change_password,
             'created_at' => $this->created_at,
             'token' => $this->when(isset($this->token), $this->token),
             'registrations' => RegistrationResource::collection($this->whenLoaded('registrations')),
