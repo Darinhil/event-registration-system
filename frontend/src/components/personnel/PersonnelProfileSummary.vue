@@ -226,7 +226,7 @@ const downloadPdf = () => {
   detailY = drawProfileSection('Contact and Address', contactRows.value, detailsX, detailY, detailsWidth)
   detailY = drawProfileSection('Family Information', familySummaryRows.value, detailsX, detailY, detailsWidth)
   detailY = drawProfileSection('Qualifications, Experience and Documents', qualifiedRows.value, detailsX, detailY, detailsWidth)
-  detailY = drawProfileSection('Declaration', declarationRows.value, detailsX, detailY, detailsWidth)
+  drawProfileSection('Declaration', declarationRows.value, detailsX, detailY, detailsWidth)
   context.fillStyle = '#91a1b8'
   context.font = '8px Arial, sans-serif'
   context.fillText(`Generated ${new Date().toLocaleDateString()}`, left, 820)

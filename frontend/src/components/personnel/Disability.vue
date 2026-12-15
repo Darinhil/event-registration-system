@@ -2,9 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import AppIcon from '../../components/AppIcon.vue'
 import { getPersonnelProfile } from '../../services/staffRequestService'
-import { useAuthStore } from '../../stores/auth'
 
-const auth = useAuthStore()
 
 const DISABILITY_TYPES = {
   V: { label: 'ពិការភាពមើលឃើញ / Difficulty seeing', icon: 'eye-off' },

@@ -41,7 +41,6 @@ const giftLabel = (item) => gifts.value
 const deskDate = ref('')
 const deskDays = computed(() => desk.value?.days || [])
 const multiDay = computed(() => deskDays.value.length > 1)
-const deskDay = computed(() => deskDays.value.find((day) => day.date === desk.value?.date) || null)
 const registeredCount = computed(() => Number(summary.value?.expected || 0))
 const checkedInCount = computed(() => Number(summary.value?.checked_in || 0))
 const remainingCount = computed(() => Number(summary.value?.remaining ?? Math.max(registeredCount.value - checkedInCount.value, 0)))

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import AppIcon from '../AppIcon.vue'
 import { getStaffAccounts } from '../../services/contractService'
@@ -62,7 +62,6 @@ const load = async () => {
 }
 onMounted(load)
 
-const staffById = computed(() => new Map(staff.value.map((person) => [person.id, person])))
 const formatDate = (date) => (date ? new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'No deadline')
 const normalizeCourse = (course) => ({
   ...course,

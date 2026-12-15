@@ -138,7 +138,6 @@ const totals = computed(() => filteredReports.value.reduce((sum, row) => {
 const overallRate = computed(() => totals.value.startedRegistrations ? Math.round((totals.value.startedCheckedIn / totals.value.startedRegistrations) * 1000) / 10 : null)
 
 const rateTone = (rate) => (Number(rate) >= 70 ? 'good' : Number(rate) >= 40 ? 'mid' : 'low')
-const rateWord = { good: 'Strong', mid: 'Moderate', low: 'Low' }
 const capacityPercent = (row) => row.capacity ? Math.min(100, Math.round((Number(row.registrations || 0) / Number(row.capacity)) * 100)) : null
 
 const loadReports = async () => {
@@ -250,6 +249,8 @@ const printReport = () => {
   }
   const { title, subtitle, headers, rows } = eventsTable()
   const rowsHtml = rows.map((values) => `<tr>${values.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`).join('')
+  // "<\/script>" keeps this .vue file's own <script> block from ending inside the string.
+  // eslint-disable-next-line no-useless-escape
   popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:14px Arial,sans-serif;color:#152238;padding:24px}h1{font-size:22px}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:10px;text-align:left;border:1px solid #dbe3ec}th{background:#f1f5f9}@media print{body{padding:0}tr{break-inside:avoid}}</style></head><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p><table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}<\/script></body></html>`)
   popup.document.close()
 }
@@ -594,6 +595,8 @@ const printAttendees = () => {
   if (!popup) { detailError.value = 'Allow pop-ups to print this report.'; return }
   const { title, subtitle, headers, rows } = reportTable()
   const rowsHtml = rows.map((values) => `<tr>${values.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`).join('')
+  // "<\/script>" keeps this .vue file's own <script> block from ending inside the string.
+  // eslint-disable-next-line no-useless-escape
   popup.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Attendance report</title><style>body{font:14px Arial,sans-serif;color:#152238;padding:24px}h1{font-size:22px;margin:0}p{color:#64748b}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{padding:8px 10px;text-align:left;border:1px solid #dbe3ec}th{background:#f1f5f9}@page{size:landscape}@media print{body{padding:0}tr{break-inside:avoid}}</style></head><body><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p><table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table><script>window.onload=()=>{window.print();window.onafterprint=()=>window.close()}<\/script></body></html>`)
   popup.document.close()
 }

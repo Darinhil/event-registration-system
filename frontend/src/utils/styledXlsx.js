@@ -2,12 +2,9 @@ const XML_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const DOC_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships'
 
+// Control characters are invalid in XML, so they are stripped on purpose.
+// eslint-disable-next-line no-control-regex
 const escapeXml = (value) => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;')
-const columnName = (index) => {
-  let name = ''
-  for (let value = index + 1; value; value = Math.floor((value - 1) / 26)) name = String.fromCharCode(65 + ((value - 1) % 26)) + name
-  return name
-}
 const makeCell = (reference, value, style) => `<c r="${reference}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(value)}</t></is></c>`
 
 const worksheetXml = (sheet, workbookInfo) => {

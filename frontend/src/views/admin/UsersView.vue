@@ -254,16 +254,7 @@ const dateRangeLabel = (event) => {
   return `${dateLabel(event.starts)} – ${dateLabel(event.ends)}`
 }
 const clock = (date) => date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-const timeRangeLabel = (event) => {
-  if (!event?.starts) return ''
-  if (!event.ends) return clock(event.starts)
-  return `${clock(event.starts)} – ${clock(event.ends)}`
-}
 const dateTimeLabel = (date) => date ? date.toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'
-const checkedTimeLabel = (date) => {
-  if (!date) return ''
-  return date.toDateString() === new Date(now.value).toDateString() ? clock(date) : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
-}
 const initials = (name) => (name || 'U').trim().split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()
 const eventTimeLabel = (event) => event?.starts
   ? `${clock(event.starts)}${event.ends ? ` – ${clock(event.ends)}` : ''}`

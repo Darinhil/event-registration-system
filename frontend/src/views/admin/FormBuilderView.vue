@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import api from '../../services/api'
 import QRCodeDisplay from '../../components/QRCodeDisplay.vue'
 import FormRenderer from '../../components/FormRenderer.vue'
@@ -14,7 +14,6 @@ import { conditionAnswers, conditionOf, isConditionSource } from '../../utils/fo
 import { copyText } from '../../utils/clipboard'
 
 const route = useRoute()
-const router = useRouter()
 const eventId = route.params.id
 
 /* ---------------- State ---------------- */
@@ -282,7 +281,6 @@ const persist = async () => {
 let autosaveTimer = null
 const saveNow = () => { clearTimeout(autosaveTimer); return persist() }
 const saveChanges = async () => { if (await saveNow()) showToast(isLive.value ? 'Changes saved — attendees now see the updated form' : 'Draft saved') }
-const exitBuilder = () => router.push(`/admin/events/${eventId}`)
 onBeforeUnmount(() => clearTimeout(autosaveTimer))
 
 /* ---------------- Toast ---------------- */

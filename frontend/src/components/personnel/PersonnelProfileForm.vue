@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import AppIcon from '../AppIcon.vue'
 import ProfileField from './ProfileField.vue'
 import { useAuthStore } from '../../stores/auth'
@@ -8,7 +8,6 @@ import { cancelRequest, deletePersonnelDocument, getMyRequests, getPersonnelProf
 
 const props = defineProps({ isUpdateProfile: { type: Boolean, default: false } })
 const auth = useAuthStore()
-const router = useRouter()
 
 /* ---------- Record ---------- */
 // The name on the sign-in account is locked; HR changes it through a request.
@@ -327,9 +326,6 @@ const next = async () => {
 const reviewAgain = () => { finished.value = false; show(0) }
 
 /* ---------- Repeating rows ---------- */
-const addRow = async (list, row, focusId) => { form[list].push(row); await nextTick(); document.getElementById(focusId(form[list].length - 1))?.focus() }
-const addExpertise = () => form.expertise.push('')
-const removeRow = (list, index) => form[list].splice(index, 1)
 const entryEditor = reactive({ section: '', index: null, draft: {} })
 const openEntryEditor = (section, defaults = {}, index = null) => {
   entryEditor.section = section
@@ -459,13 +455,6 @@ const removeBasicRecord = (index) => {
   save()
 }
 const addressSummary = (address) => [address.houseNumber, address.streetNumber, address.village, address.commune, address.district, address.province, address.postalCode].filter(Boolean).join(', ')
-const ageOf = (dob) => {
-  if (!dob) return ''
-  const birth = new Date(`${dob}T00:00:00`); const now = new Date()
-  let years = now.getFullYear() - birth.getFullYear()
-  if (now < new Date(now.getFullYear(), birth.getMonth(), birth.getDate())) years -= 1
-  return years < 0 ? '' : years < 1 ? 'Under 1 year' : `${years} year${years === 1 ? '' : 's'}`
-}
 const shareTotal = computed(() => form.beneficiaries.reduce((sum, row) => sum + (Number(row.share) || 0), 0))
 const childCount = computed(() => form.children.filter((row) => row.name || row.dob || row.sex).length)
 

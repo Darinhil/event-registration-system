@@ -40,11 +40,16 @@ Copy `frontend/.env.example` to `frontend/.env` if the API is hosted somewhere o
 
 ```powershell
 cd backend
-php artisan test
+php artisan test        # API and rules (SQLite in memory)
 
 cd ../frontend
+npm run lint            # code checks (ESLint)
+npm test                # unit tests for helpers (Vitest)
+npm run test:e2e        # browser tests (Playwright): starts its own servers on ports 8010 and 5180
 npm run build           # must succeed before deploying
 ```
+
+The browser tests use a throwaway database (`backend/database/e2e.sqlite`, rebuilt from `E2eSeeder` on every run) and the installed Chrome, so they never touch your own data. GitHub runs all of these on every push and pull request (`.github/workflows/ci.yml`), with the backend tests on both SQLite and MySQL.
 
 ## Deploy
 
