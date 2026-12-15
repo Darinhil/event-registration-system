@@ -25,8 +25,11 @@ export default defineConfig({
     ...(process.env.CI ? {} : { channel: 'chrome' }),
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 900 } }, grepInvert: /@phone/ },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 900 } }, grepInvert: /@phone|@visual/ },
     { name: 'phone', use: { ...devices['Pixel 7'] }, grep: /@phone/ },
+    // Screenshot comparisons for style work, run on request only (see tests/e2e/visual.spec.js).
+    { name: 'visual', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 900 } }, grep: /@visual/ },
+    { name: 'visual-phone', use: { ...devices['Pixel 7'] }, grep: /@visual/ },
   ],
   webServer: [
     { command: 'php artisan serve --port=8010', cwd: backend, url: 'http://127.0.0.1:8010/up', env: serverEnv, timeout: 120_000, reuseExistingServer: false },

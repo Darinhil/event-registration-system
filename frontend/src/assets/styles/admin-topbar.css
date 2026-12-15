@@ -147,7 +147,6 @@
 }
 
 /* ---------- Profile chip ---------- */
-.admin-topbar .profile-menu { transform: translateY(-13px); }
 .admin-topbar .profile-menu-trigger {
   gap: 12px;
   height: 52px;

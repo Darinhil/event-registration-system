@@ -106,7 +106,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run browser tests
         working-directory: frontend
-        run: npx playwright test
+        run: npx playwright test --project=desktop --project=phone
       - name: Keep the report when something fails
         if: failure()
         uses: actions/upload-artifact@v4

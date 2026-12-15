@@ -26,3 +26,5 @@ dist-ssr
 # Playwright
 test-results/
 playwright-report/
+# Screenshot baselines for one working session (tests/e2e/visual.spec.js)
+tests/e2e/visual.spec.js-snapshots/

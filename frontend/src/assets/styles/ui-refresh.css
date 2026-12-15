@@ -779,7 +779,6 @@ button, input, select, textarea { font-family: inherit; }
 .admin-main-shell main,
 .shell > main { min-width: 0; }
 
-.admin-topbar .profile-menu { transform: translateY(-16px); }
 
 .home-hero {
   grid-template-columns: minmax(0, 1fr);

@@ -224,7 +224,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .admin-top-actions { min-width: 0; gap: 12px; color: #65778d; }
 .admin-top-actions, .admin-action-wrap, .profile-menu { display: flex; align-items: center; }
 .admin-action-wrap { position: relative; }
-.profile-menu { transform: translateY(-12px); }
 .admin-icon-action,
 .admin-notification {
   position: relative;

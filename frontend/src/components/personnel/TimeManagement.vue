@@ -77,16 +77,16 @@ const openFullPage = () => router.push({ path: '/admin/personnel-profile', query
       </article>
       <article class="tm-metric">
         <span class="tm-icon tm-icon--blue"><AppIcon name="clock" :size="18" /></span><small>Overtime this month</small>
-        <strong>{{ loading ? 'â€”' : overtimeHours }}<span> hours logged</span></strong><p>Approved overtime</p>
+        <strong>{{ loading ? '—' : overtimeHours }}<span> hours logged</span></strong><p>Approved overtime</p>
       </article>
       <article class="tm-metric">
         <span class="tm-icon tm-icon--orange"><AppIcon name="calendar" :size="18" /></span><small>Monthly timesheet</small>
-        <strong>{{ loading ? 'â€”' : timesheetHours }}<span> hours entered</span></strong><p>{{ new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(now) }}</p>
+        <strong>{{ loading ? '—' : timesheetHours }}<span> hours entered</span></strong><p>{{ new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' }).format(now) }}</p>
       </article>
     </section>
 
     <section class="tm-panel" aria-labelledby="tm-access-title">
-      <div class="tm-panel-heading"><div><h2 id="tm-access-title">Direct Access Workstation</h2><p>Choose a form to open.</p></div><button class="tm-text-link" type="button" @click="router.push({ path: '/admin/personnel-profile', query: { section: 'my-requests' } })">Track requests <span aria-hidden="true">â†’</span></button></div>
+      <div class="tm-panel-heading"><div><h2 id="tm-access-title">Direct Access Workstation</h2><p>Choose a form to open.</p></div><button class="tm-text-link" type="button" @click="router.push({ path: '/admin/personnel-profile', query: { section: 'my-requests' } })">Track requests <span aria-hidden="true">→</span></button></div>
       <div class="tm-shortcuts">
         <button v-for="form in forms" :key="form.id" type="button" class="tm-shortcut" @click="openForm(form.id)">
           <span class="tm-shortcut-icon" :class="`tm-shortcut-icon--${form.id}`"><AppIcon :name="form.icon" :size="17" /></span><strong>{{ form.title }}</strong><span>{{ form.description }}</span><b>{{ form.action }}</b>

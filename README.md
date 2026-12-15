@@ -46,10 +46,11 @@ cd ../frontend
 npm run lint            # code checks (ESLint)
 npm test                # unit tests for helpers (Vitest)
 npm run test:e2e        # browser tests (Playwright): starts its own servers on ports 8010 and 5180
+npm run test:visual     # screenshots of 21 pages, desktop and phone, compared with a baseline (style work)
 npm run build           # must succeed before deploying
 ```
 
-The browser tests use a throwaway database (`backend/database/e2e.sqlite`, rebuilt from `E2eSeeder` on every run) and the installed Chrome, so they never touch your own data. GitHub runs all of these on every push and pull request (`.github/workflows/ci.yml`), with the backend tests on both SQLite and MySQL.
+The browser tests use a throwaway database (`backend/database/e2e.sqlite`, rebuilt from `E2eSeeder` on every run) and the installed Chrome, so they never touch your own data. For style changes, take the baseline first with `npx playwright test --project=visual --project=visual-phone --update-snapshots`, then run `npm run test:visual` after each change to see every page that moved. Baselines show today's dates, so they are not committed and not run on GitHub. GitHub runs the other checks on every push and pull request (`.github/workflows/ci.yml`), with the backend tests on both SQLite and MySQL.
 
 ## Deploy
 

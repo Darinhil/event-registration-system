@@ -1,7 +1,23 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { actionLabel, actionTone, detailLines } from '../../src/utils/activityLabels'
 
+// Every ActivityLog::record('…') call in the backend (finance steps are 'finance_voucher.' + the step).
+const backendActions = () => {
+  const files = readdirSync(join(__dirname, '../../../backend/app'), { recursive: true }).filter((file) => String(file).endsWith('.php'))
+  const source = files.map((file) => readFileSync(join(__dirname, '../../../backend/app', String(file)), 'utf8')).join('\n')
+  return [...new Set([...source.matchAll(/ActivityLog::record\('([a-z_.]+)'/g)].map((match) => match[1]))]
+}
+
 describe('activity log wording', () => {
+  it('has plain words for every action the backend records', () => {
+    const steps = { 'finance_voucher.': ['prepare', 'check', 'verify', 'approve'], 'finance_budget.': ['check', 'review', 'approve', 'return'] }
+    const actions = backendActions().flatMap((action) => (steps[action] ? steps[action].map((step) => action + step) : [action]))
+    expect(actions.length).toBeGreaterThan(20)
+    expect(actions.filter((action) => actionLabel(action) === action)).toEqual([])
+  })
+
   it('describes known actions in plain words and keeps unknown ones readable', () => {
     expect(actionLabel('account.role_changed')).toBe('Changed a role')
     expect(actionLabel('gift.given')).toBe('Gave a gift')
