@@ -158,6 +158,7 @@ onMounted(() => document.addEventListener('visibilitychange', onVisible))
 onBeforeUnmount(() => { clearInterval(pollTimer); document.removeEventListener('visibilitychange', onVisible) })
 
 /* ---------- Questions after check-in: the event's own, or the photo and gift pair ---------- */
+const giftDesk = computed(() => Boolean(registration.value?.gift?.enabled))
 const hasCheckedIn = computed(() => Boolean(registration.value?.checked_in_at || registration.value?.attendance_days?.some((day) => day.checked_in_at)))
 const questions = computed(() => registration.value?.after_check_in?.questions || [])
 const askAfter = computed(() => questions.value.length > 0 && hasCheckedIn.value && registration.value?.status !== 'cancelled')

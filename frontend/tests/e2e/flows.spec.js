@@ -54,6 +54,25 @@ test('the gift desk gives one gift, refuses a second, and the log records it', a
   await expect(page.locator('.al-table')).toContainText('Gave a gift')
 })
 
+test('after an event, organisers see who didn’t come and who keeps missing events', async ({ page }) => {
+  await signIn(page, 'master.admin@example.com')
+  // The finished forum (event 1): Checked-in Example came, Often Away also missed an older workshop.
+  await page.goto('/admin/users?event=1')
+  const tabs = page.locator('.at-attendance__tab')
+  await expect(tabs).toHaveText([/Everyone\s*2/, /Checked in\s*1/, /No-shows\s*1/])
+  await expect(page.locator('.at-attendance__rate')).toContainText('50%')
+
+  await tabs.filter({ hasText: 'No-shows' }).click()
+  const rows = page.locator('.at-table--reference tbody tr')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('Often Away')
+  await expect(rows.first().locator('.at-flag--no-show')).toHaveText('No-show')
+  await expect(rows.first().locator('.at-flag--repeat')).toHaveText('Missed 2 of last 2')
+
+  await rows.first().getByRole('button', { name: 'View Often Away' }).click()
+  await expect(page.locator('.at-repeat-note')).toContainText('Missed all of their last 2 events')
+})
+
 test('an attendee sees their checked-in pass and answers the photo question @phone', async ({ page }) => {
   await signIn(page, 'checked.in@example.com')
   const id = await page.evaluate(async (api) => {
@@ -63,6 +82,8 @@ test('an attendee sees their checked-in pass and answers the photo question @pho
   await page.goto(`/registration/success?id=${id}`)
   await expect(page.locator('.rp-status')).toContainText('Checked in')
   await expect(page.locator('.rp-days li')).toHaveCount(2)
+  // Waiting for their tote bag, or already given it if the gift desk test ran first.
+  await expect(page.locator('.rp-gift')).toContainText(/tote bag at the gift desk|Tote bag received/)
 
   // The gift desk records gifts, so only the photo question is asked.
   await expect(page.locator('.rp-ask__q')).toHaveCount(1)

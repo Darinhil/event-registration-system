@@ -9,6 +9,7 @@ import { eventPhase as phaseOf } from '../../utils/eventStats'
 import { ageCode, genderCode } from '../../utils/registrationCodes'
 import { downloadTablePdf } from '../../utils/pdfDownload'
 import { answerText } from '../../utils/checkInQuestions'
+import { attendanceLabels, attendanceOf, repeatNoShowLabel } from '../../utils/noShows'
 
 const route = useRoute()
 const router = useRouter()
@@ -31,6 +32,8 @@ const ageFilter = ref('all')
 const genderFilter = ref('all')
 const ethnicityFilter = ref('all')
 const disabilityFilter = ref('all')
+// 'all', 'in' (checked in) or 'missing' (not checked in; no-shows once the event is over).
+const attendanceFilter = ref('all')
 const sortBy = ref('name-asc')
 const currentPage = ref(1)
 const pageSize = ref(10)
@@ -143,6 +146,10 @@ const buildRow = (user, registration) => {
     disabilities,
     registeredAt: registration.created_at ? new Date(registration.created_at) : null,
     checkedInAt: checkedInAt ? new Date(checkedInAt) : null,
+    attendance: checkedInAt ? 'in' : eventOver.value ? 'no-show' : 'not-in',
+    // Their record at recent finished events, e.g. { events: 4, missed: 3 }.
+    history: user.attendance_history || { events: 0, missed: 0 },
+    pastNoShows: repeatNoShowLabel(user.attendance_history),
   }
 }
 
@@ -156,6 +163,9 @@ const normalizeEvent = (event) => ({
 })
 const eventPhase = (event) => phaseOf(event, now.value)
 const selectedEvent = computed(() => events.value.find((event) => event.id === selectedEventId.value) || null)
+// Once the event is over, anyone who never checked in is a no-show (a computed, so the rows only rebuild when it flips).
+const eventOver = computed(() => Boolean(selectedEvent.value) && attendanceOf(false, selectedEvent.value, now.value) === 'no-show')
+const eventStarted = computed(() => ['ongoing', 'past'].includes(selectedEvent.value ? eventPhase(selectedEvent.value) : ''))
 const eventYearRange = (event) => {
   if (!event.starts || Number.isNaN(event.starts.getTime())) return null
   const end = event.ends && !Number.isNaN(event.ends.getTime()) && event.ends >= event.starts
@@ -194,9 +204,20 @@ const genderOptions = computed(() => distinct(rows.value.map((row) => row.gender
 const ethnicityOptions = computed(() => distinct(rows.value.map((row) => row.ethnicity)))
 const disabilityOptions = computed(() => distinct(rows.value.flatMap((row) => row.disabilities)))
 const activeFilterCount = computed(() => [ageFilter, genderFilter, ethnicityFilter, disabilityFilter].filter((filter) => filter.value !== 'all').length)
-const hasNarrowing = computed(() => Boolean(search.value.trim()) || activeFilterCount.value > 0)
+const hasNarrowing = computed(() => Boolean(search.value.trim()) || activeFilterCount.value > 0 || attendanceFilter.value !== 'all')
+const attendanceOptions = computed(() => {
+  const checkedIn = rows.value.filter((row) => row.attendance === 'in').length
+  return [
+    { value: 'all', label: 'Everyone', count: rows.value.length },
+    { value: 'in', label: 'Checked in', count: checkedIn },
+    { value: 'missing', label: eventOver.value ? 'No-shows' : 'Not checked in', count: rows.value.length - checkedIn },
+  ]
+})
+const noShowRate = computed(() => eventOver.value && rows.value.length ? Math.round((attendanceOptions.value[2].count / rows.value.length) * 100) : null)
 
 const matchesFilters = (row) => {
+  if (attendanceFilter.value === 'in' && row.attendance !== 'in') return false
+  if (attendanceFilter.value === 'missing' && row.attendance === 'in') return false
   const query = search.value.trim().toLowerCase()
   if (query && !`${row.name} ${row.email} ${row.phone} ${row.code}`.toLowerCase().includes(query)) return false
   if (ageFilter.value !== 'all' && row.ageGroup !== ageFilter.value) return false
@@ -225,6 +246,8 @@ const sortOptions = [
 const filteredRows = computed(() => rows.value.filter(matchesFilters).sort(sorters[sortBy.value] || sorters['name-asc']))
 // The event's own questions after check-in (photo consent and the gift already have their columns).
 const afterQuestions = computed(() => (rows.value.find((row) => row.registration?.after_check_in)?.registration.after_check_in.questions || []).filter((question) => !question.maps_to))
+// "2 of 5": how many of their recent finished events (the ones this viewer can see) they missed.
+const missedLabel = (row) => row.history.events ? `${row.history.missed} of ${row.history.events}` : '—'
 const afterAnswer = (row, question) => answerText(question, row.registration?.after_check_in?.answers?.[question.id])
 const sortColumn = (column) => {
   const [current, direction] = sortBy.value.split('-')
@@ -248,7 +271,7 @@ const pageItems = computed(() => {
   return pages.flatMap((page, index) => index && page - pages[index - 1] > 1 ? [`gap-${page}`, page] : [page])
 })
 const goToPage = (page) => { currentPage.value = Math.min(Math.max(page, 1), pageCount.value) }
-watch([search, ageFilter, genderFilter, ethnicityFilter, disabilityFilter, sortBy, pageSize, selectedEventId], () => { currentPage.value = 1 })
+watch([search, attendanceFilter, ageFilter, genderFilter, ethnicityFilter, disabilityFilter, sortBy, pageSize, selectedEventId], () => { currentPage.value = 1 })
 watch(pageCount, (count) => { if (currentPage.value > count) currentPage.value = count })
 
 const dateLabel = (date) => date ? date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : 'Date to be announced'
@@ -362,6 +385,7 @@ const loadWorkspace = async () => {
 
 const resetFilters = () => {
   search.value = ''
+  attendanceFilter.value = 'all'
   ageFilter.value = 'all'
   genderFilter.value = 'all'
   ethnicityFilter.value = 'all'
@@ -589,7 +613,7 @@ const exportFilteredExcel = async () => {
   exportError.value = ''
   try {
     const XLSX = await import('xlsx')
-    const baseHeaders = ['#', 'Full Name', 'Registration Code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Gift received', 'Ethnicity', 'Disability', 'Registered At', 'Status', 'Checked-in Time']
+    const baseHeaders = ['#', 'Full Name', 'Registration Code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Gift received', 'Ethnicity', 'Disability', 'Registered At', 'Status', 'Checked-in Time', 'Missed (recent events)']
     const headers = [...baseHeaders, ...afterQuestions.value.map((question) => question.label), ...dynamicColumns.value.map((field) => field.label)]
     const rowsOut = filteredRows.value.map((row, index) => [
       index + 1,
@@ -604,15 +628,16 @@ const exportFilteredExcel = async () => {
       row.ethnicity || '-',
       row.disabilities.join(', ') || '-',
       row.registeredAt ? dateTimeLabel(row.registeredAt) : '-',
-      row.checkedInAt ? 'Checked in' : 'Not checked in',
+      attendanceLabels[row.attendance],
       row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '-',
+      missedLabel(row).replace('—', '-'),
       ...afterQuestions.value.map((question) => afterAnswer(row, question).replace('—', '-')),
       ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)).replace('—', '-')),
     ])
     const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rowsOut])
     worksheet['!cols'] = [
       { wch: 6 }, { wch: 28 }, { wch: 18 }, { wch: 28 }, { wch: 16 }, { wch: 12 },
-      { wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 20 }, { wch: 30 }, { wch: 22 }, { wch: 16 }, { wch: 22 },
+      { wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 20 }, { wch: 30 }, { wch: 22 }, { wch: 16 }, { wch: 22 }, { wch: 20 },
       ...afterQuestions.value.map(() => ({ wch: 24 })),
       ...dynamicColumns.value.map(() => ({ wch: 22 })),
     ]
@@ -643,8 +668,8 @@ const pdfTable = () => {
   return {
     title,
     subtitle: `${date}${date ? ' · ' : ''}${filteredRows.value.length} ${filteredRows.value.length === 1 ? 'attendee' : 'attendees'}`,
-    headers: ['#', 'Full name', 'Registration code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Gift received', 'Status', 'Checked-in time', ...afterQuestions.value.map((question) => question.label), ...dynamicColumns.value.map((field) => field.label)],
-    rows: filteredRows.value.map((row, index) => [index + 1, row.name, row.code || '—', row.email || '—', row.phone || '—', row.gender || '—', row.age || '—', row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '', row.gift || '—', row.checkedInAt ? 'Checked in' : 'Not checked in', row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '—', ...afterQuestions.value.map((question) => afterAnswer(row, question)), ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)))]),
+    headers: ['#', 'Full name', 'Registration code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Gift received', 'Status', 'Checked-in time', 'Missed (recent events)', ...afterQuestions.value.map((question) => question.label), ...dynamicColumns.value.map((field) => field.label)],
+    rows: filteredRows.value.map((row, index) => [index + 1, row.name, row.code || '—', row.email || '—', row.phone || '—', row.gender || '—', row.age || '—', row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '', row.gift || '—', attendanceLabels[row.attendance], row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '—', missedLabel(row), ...afterQuestions.value.map((question) => afterAnswer(row, question)), ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)))]),
   }
 }
 
@@ -773,6 +798,15 @@ onBeforeUnmount(() => {
             <p v-if="exportError" class="at-inline-error at-reference-error" role="alert">{{ exportError }}</p>
             <p v-if="filteredRows.length && hasNarrowing" class="at-export-note at-reference-export-note">Exports include the {{ filteredRows.length }} registrants currently matching your filters.</p>
 
+            <div v-if="eventStarted && rows.length && !attendeesLoading" class="at-attendance">
+              <div class="at-attendance__tabs" role="group" aria-label="Show registrants by attendance">
+                <button v-for="option in attendanceOptions" :key="option.value" type="button" class="at-attendance__tab" :class="{ 'is-active': attendanceFilter === option.value, 'is-missing': option.value === 'missing' && eventOver }" :aria-pressed="attendanceFilter === option.value" @click="attendanceFilter = option.value">
+                  {{ option.label }}<span>{{ option.count }}</span>
+                </button>
+              </div>
+              <p v-if="noShowRate !== null" class="at-attendance__rate"><strong>{{ noShowRate }}%</strong> didn’t come</p>
+            </div>
+
             <div class="at-toolbar at-toolbar--reference">
               <label class="at-search at-search--wide">
                 <AppIcon name="search" :size="16" />
@@ -838,7 +872,13 @@ onBeforeUnmount(() => {
                       <td class="at-cell-person">
                         <div class="at-person">
                           <span class="at-avatar" aria-hidden="true">{{ initials(row.name) }}</span>
-                          <span class="at-person__text"><strong>{{ row.name }}</strong><small>{{ row.email || row.phone || 'No contact details' }}</small></span>
+                          <span class="at-person__text">
+                            <strong>{{ row.name }}</strong><small>{{ row.email || row.phone || 'No contact details' }}</small>
+                            <span v-if="row.attendance === 'no-show' || row.pastNoShows" class="at-flags">
+                              <span v-if="row.attendance === 'no-show'" class="at-flag at-flag--no-show">No-show</span>
+                              <span v-if="row.pastNoShows" class="at-flag at-flag--repeat" :title="row.pastNoShows"><AppIcon name="alert-circle" :size="12" />Missed {{ row.history.missed }} of last {{ row.history.events }}</span>
+                            </span>
+                          </span>
                         </div>
                       </td>
                       <td data-label="Gender"><span class="at-code-badge">{{ row.gender || '—' }}</span></td>
@@ -908,6 +948,11 @@ onBeforeUnmount(() => {
                 <AppIcon name="check-circle" :size="22" />
                 <div><strong>Checked in</strong><p>{{ dateTimeLabel(detailRow.checkedInAt) }}</p></div>
             </section>
+            <section v-else-if="detailRow.attendance === 'no-show'" class="at-checkin is-missed">
+                <AppIcon name="alert-circle" :size="22" />
+                <div><strong>No-show</strong><p>Registered, but never checked in.</p></div>
+            </section>
+            <p v-if="detailRow.pastNoShows" class="at-repeat-note"><AppIcon name="alert-circle" :size="16" /><span>{{ detailRow.pastNoShows }} you can see.</span></p>
 
             <section class="at-detail-group">
               <h3>Contact</h3>

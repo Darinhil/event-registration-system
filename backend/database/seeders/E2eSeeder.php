@@ -10,7 +10,8 @@ use RuntimeException;
 
 /**
  * The data the browser tests (frontend/tests/e2e) start from: one account per role, and a finished
- * two-day event with a gift desk that the checked-in example attended. Never for production.
+ * two-day event with a gift desk that the checked-in example attended (and a repeat no-show missed).
+ * Never for production.
  */
 class E2eSeeder extends Seeder
 {
@@ -49,6 +50,25 @@ class E2eSeeder extends Seeder
             \App\Models\Registration::create([
                 'user_id' => $guest->id, 'event_id' => $live->id, 'event_name' => $live->name, 'event_date' => $live->starts_at, 'event_location' => $live->location,
                 'full_name' => $name, 'registration_code' => 'LIVE-'.($index + 1), 'qr_token' => (string) \Illuminate\Support\Str::uuid(), 'status' => 'confirmed',
+            ]);
+        }
+
+        // A repeat no-show: registered for the forum and an older workshop, and came to neither.
+        $workshop = Event::create([
+            'name' => 'E2E Spring Workshop',
+            'location' => 'Phnom Penh',
+            'capacity' => 100,
+            'enabled_fields' => [],
+            'status' => 'published',
+            'starts_at' => Carbon::now($zone)->subDays(30)->setTime(8, 0)->utc(),
+            'ends_at' => Carbon::now($zone)->subDays(30)->setTime(17, 0)->utc(),
+            'created_by' => User::where('email', 'master.admin@example.com')->value('id'),
+        ]);
+        $away = User::create(['name' => 'Often Away', 'email' => 'often.away@example.com', 'password' => RoleExamplesSeeder::PASSWORD, 'role' => 'attendee']);
+        foreach ([Event::where('name', 'E2E Climate Forum')->firstOrFail(), $workshop] as $index => $event) {
+            \App\Models\Registration::create([
+                'user_id' => $away->id, 'event_id' => $event->id, 'event_name' => $event->name, 'event_date' => $event->starts_at, 'event_location' => $event->location,
+                'full_name' => 'Often Away', 'registration_code' => 'AWAY-'.($index + 1), 'qr_token' => (string) \Illuminate\Support\Str::uuid(), 'status' => 'confirmed',
             ]);
         }
     }

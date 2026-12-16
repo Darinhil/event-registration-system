@@ -306,6 +306,28 @@
 .at-table--reference .at-avatar { width: 30px; height: 30px; font-size: .66rem; }
 .at-page .at-table--reference .at-person strong { font-size: .74rem; }
 .at-table--reference .at-person small { font-size: .67rem; }
+/* Attendance tabs (Everyone / Checked in / No-shows) and the no-show flags */
+.at-attendance { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 12px 16px 0; }
+.at-attendance__tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.at-attendance__tab { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 5px 12px; border: 1px solid #dbe4ec; border-radius: 999px; background: #fff; color: #40566c; font-size: .84rem; font-weight: 600; }
+.at-attendance__tab span { min-width: 22px; padding: 1px 6px; border-radius: 999px; background: #f0f4f7; color: #40566c; font-size: .74rem; font-weight: 700; text-align: center; }
+.at-attendance__tab:hover { border-color: #b9c8d6; }
+.at-attendance__tab:focus-visible { outline: 2px solid #0b7f62; outline-offset: 2px; }
+.at-attendance__tab.is-active { border-color: #0b7f62; background: #0b7f62; color: #fff; }
+.at-attendance__tab.is-active span { background: rgba(255, 255, 255, .22); color: #fff; }
+.at-attendance__tab.is-missing:not(.is-active) span { background: #fdecec; color: #b42318; }
+.at-attendance__tab.is-missing.is-active { border-color: #b42318; background: #b42318; }
+.at-attendance__rate { margin: 0; color: #5f7286; font-size: .84rem; }
+.at-attendance__rate strong { color: #b42318; }
+.at-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.at-flag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; font-size: .68rem; font-weight: 700; white-space: nowrap; }
+.at-flag--no-show { background: #fdecec; color: #b42318; }
+.at-flag--repeat { background: #fff4e0; color: #8a4b00; }
+.at-checkin.is-missed { border-color: #f6d4d1; background: #fef6f5; }
+.at-checkin.is-missed > svg { color: #b42318; }
+.at-repeat-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: #fff4e0; color: #8a4b00; font-size: .88rem; }
+.at-repeat-note svg { flex: none; margin-top: 2px; }
+
 .at-code-badge { display: inline-grid; min-width: 20px; min-height: 18px; place-items: center; padding: 1px 5px; border-radius: 5px; background: #f0f4f7; color: #40566c; font-size: .68rem; font-weight: 700; }
 .at-consent-badge { display: inline-block; padding: 3px 7px; border-radius: 5px; font-size: .68rem; font-weight: 700; white-space: nowrap; }
 .at-consent-badge.is-yes { background: #e3f6ee; color: #08704f; }

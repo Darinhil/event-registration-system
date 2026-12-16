@@ -397,6 +397,9 @@ class AdminController extends Controller
             $registration->append_form_values($formFields);
             $registration->makeHidden('event');
         }));
+        // Their record at past events this viewer can see, so repeat no-shows stand out.
+        $history = $this->attendanceHistory($page->getCollection()->pluck('id'), $visibleEventIds);
+        $page->getCollection()->each(fn (User $user) => $user->setAttribute('attendance_history', $history[$user->id] ?? ['events' => 0, 'missed' => 0]));
 
         return $page->appends(array_filter([
             'search' => $search,
@@ -404,6 +407,39 @@ class AdminController extends Controller
             'event_id' => $eventId > 0 ? $eventId : null,
         ]));
     }
+    /** How many of a person's most recent finished events their attendance record looks at. */
+    private const ATTENDANCE_HISTORY_EVENTS = 5;
+
+    /**
+     * Each person's latest finished events (published or closed, among the given ones): how many
+     * they were registered for, and how many they never checked in to.
+     *
+     * @return array<int, array{events: int, missed: int}>
+     */
+    private function attendanceHistory(\Illuminate\Support\Collection $userIds, \Illuminate\Support\Collection $eventIds): array
+    {
+        if ($userIds->isEmpty() || $eventIds->isEmpty()) return [];
+
+        return Registration::query()
+            ->select(['registrations.id', 'registrations.user_id'])
+            ->join('events', 'events.id', '=', 'registrations.event_id')
+            ->whereIn('registrations.user_id', $userIds)
+            ->whereIn('registrations.event_id', $eventIds)
+            ->where('registrations.status', '!=', 'cancelled')
+            ->whereIn('events.status', ['published', 'closed'])
+            ->where('events.ends_at', '<', now())
+            ->withExists('checkIns as attended')
+            ->orderByDesc('events.starts_at')->orderByDesc('registrations.id')
+            ->get()
+            ->groupBy('user_id')
+            ->map(function ($registrations): array {
+                $recent = $registrations->take(self::ATTENDANCE_HISTORY_EVENTS);
+
+                return ['events' => $recent->count(), 'missed' => $recent->reject->attended->count()];
+            })
+            ->all();
+    }
+
     public function checkIns(\Illuminate\Http\Request $request) { return CheckIn::query()->whereHas('registration.event', fn ($q) => $q->visibleTo($request->user()))->with(['registration:id,user_id,event_id,registration_code,full_name,email,phone', 'registration.user:id,name,email,phone', 'staff:id,name,email'])->latest('checked_in_at')->latest('id')->paginate(min(max((int) $request->query('per_page', 25), 1), 100)); }
 
     /** Check-ins the desk log shows at a time; "Load older" fetches the next ones. */
