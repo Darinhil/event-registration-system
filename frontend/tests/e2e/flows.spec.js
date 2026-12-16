@@ -208,6 +208,9 @@ test('an organiser writes their own question after check-in and the attendee ans
   const [photo, gift, session] = [page.locator('.rp-ask__q').nth(0), page.locator('.rp-ask__q').nth(1), page.locator('.rp-ask__q').nth(2)]
   await photo.locator('.rp-ask__choice', { hasText: 'Yes' }).click()
   await gift.locator('.rp-ask__choice', { hasText: 'No' }).click()
+  // The choices sit under the question, inside its card (they once slid beside the question title).
+  const [card, choice] = await Promise.all([session.boundingBox(), session.locator('.rp-ask__choice').first().boundingBox()])
+  expect(choice.x + choice.width).toBeLessThanOrEqual(card.x + card.width)
   await session.locator('.rp-ask__choice', { hasText: 'Afternoon' }).click()
   await page.getByRole('button', { name: /Save answers/ }).click()
   await expect(page.locator('.rp-ask--done')).toContainText('Which session was most useful?')

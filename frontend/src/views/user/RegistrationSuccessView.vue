@@ -419,6 +419,8 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
 .rp-gift.is-given { background: #f3e8ff; color: #6b21a8; }
 .rp-gift svg { flex: none; }
 
+/* The legend floats above, so every kind of answer starts on its own line under it (like .rp-ask__choices). */
+.rp-ask__options, .rp-ask__rating, .rp-ask__input { clear: both; }
 .rp-ask__options { display: grid; gap: 8px; }
 .rp-ask__options .rp-ask__choice { justify-content: flex-start; }
 .rp-ask__stars { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
