@@ -19,6 +19,7 @@ const UsersView = () => import('../views/admin/UsersView.vue')
 const CheckInsView = () => import('../views/admin/CheckInsView.vue')
 const AttendeeImportView = () => import('../views/admin/AttendeeImportView.vue')
 const AuthView = () => import('../views/public/AuthView.vue')
+const ForgotPasswordView = () => import('../views/public/ForgotPasswordView.vue')
 const EventSetupView = () => import('../views/admin/EventSetupView.vue')
 const FormBuilderView = () => import('../views/admin/FormBuilderView.vue')
 const EventsView = () => import('../views/admin/EventsView.vue')
@@ -45,6 +46,7 @@ const router = createRouter({
     { path: '/', component: HomeView },
     { path: '/login', component: AuthView },
     { path: '/account/register', component: AuthView },
+    { path: '/account/forgot-password', component: ForgotPasswordView },
     { path: '/events', redirect: '/me' },
     { path: '/register', redirect: '/me' },
     { path: '/events/:eventId', component: EventView },

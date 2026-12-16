@@ -10,7 +10,6 @@ const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 const isSignup = computed(() => route.path === '/account/register')
-const forgotOpen = ref(false)
 const redirectPath = computed(() => typeof route.query.redirect === 'string' ? route.query.redirect : '')
 const keepRedirect = computed(() => (redirectPath.value ? { redirect: redirectPath.value } : undefined))
 
@@ -64,6 +63,9 @@ const login = async () => {
   }
 }
 
+// The email typed here carries over (in history state, so it stays out of the address bar).
+const forgotPassword = () => router.push({ path: '/account/forgot-password', query: keepRedirect.value, state: { email: loginForm.identifier.trim() } })
+
 /* ---------- Sign up ---------- */
 const signupForm = reactive({ name: '', identifier: '', password: '' })
 const signupPasswordVisible = ref(false)
@@ -111,7 +113,7 @@ const signup = async () => {
 // Switching between Login and Sign up starts clean (errors used to carry over).
 watch(isSignup, () => {
   auth.error = null
-  loginFormError.value = ''; signupFormError.value = ''; forgotOpen.value = false
+  loginFormError.value = ''; signupFormError.value = ''
   Object.keys(loginErrors).forEach((key) => delete loginErrors[key])
   Object.keys(signupErrors).forEach((key) => delete signupErrors[key])
 })
@@ -159,9 +161,8 @@ const clearSignup = (key) => { delete signupErrors[key]; signupFormError.value =
               </div>
               <div class="au-row">
                 <label class="au-check" for="remember-me"><input id="remember-me" v-model="rememberMe" type="checkbox" name="remember_me" />Remember me</label>
-                <button type="button" class="au-link" :aria-expanded="forgotOpen" aria-controls="forgot-help" @click="forgotOpen = !forgotOpen">Forgot password?</button>
+                <button type="button" class="au-link" @click="forgotPassword">Forgot password?</button>
               </div>
-              <p v-if="forgotOpen" id="forgot-help" class="au-note" role="status"><AppIcon name="info" :size="16" />Password reset isn’t available online. Staff: ask a Master Admin. Attendees: create a new account with another email or phone.</p>
               <button type="submit" class="au-submit" :disabled="auth.loading"><span v-if="auth.loading" class="au-spinner" aria-hidden="true"></span>{{ auth.loading ? 'Signing in…' : 'Sign in' }}</button>
             </form>
             <p class="au-foot">Don’t have an account? <RouterLink :to="{ path: '/account/register', query: keepRedirect }">Create one — it’s free</RouterLink></p>

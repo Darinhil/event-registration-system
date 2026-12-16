@@ -3,10 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Http\Resources\UserResource;
+use App\Mail\PasswordResetCode;
 use App\Models\User;
 use App\Support\Identity;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
@@ -44,6 +49,73 @@ class AuthController extends Controller
             ->first(fn (User $candidate) => Hash::check($data['password'], $candidate->password));
         abort_unless($user, 422, 'Invalid credentials.');
         return response()->json(['data' => new UserResource($user), 'token' => $this->issueToken($user)]);
+    }
+
+    /** How long an emailed reset code works, how many wrong tries it survives, and how soon another can be sent. */
+    private const RESET_CODE_MINUTES = 15;
+    private const RESET_CODE_ATTEMPTS = 5;
+    private const RESET_CODE_RESEND_SECONDS = 60;
+
+    /**
+     * "Forgot password?": emails a 6-digit code. The answer is the same whether or not an account uses
+     * the address, so the form can't be used to find out who has one.
+     */
+    public function sendResetCode(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $email = trim($request->validate(['email' => ['required', 'email', 'max:150']])['email']);
+        $sent = response()->json(['message' => 'If an account uses this email, a 6-digit code is on its way. Check your inbox and spam folder.', 'minutes' => self::RESET_CODE_MINUTES]);
+
+        $user = User::where('email', $email)->first();
+        if (! $user) return $sent;
+        $previous = DB::table('password_reset_tokens')->where('email', $user->email)->first();
+        // Asking again straight away keeps the code already sent.
+        if ($previous && now()->subSeconds(self::RESET_CODE_RESEND_SECONDS)->lt($previous->created_at)) return $sent;
+
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        DB::table('password_reset_tokens')->updateOrInsert(['email' => $user->email], ['token' => Hash::make($code), 'attempts' => 0, 'created_at' => now()]);
+        try {
+            Mail::to($user->email)->send(new PasswordResetCode($user->name, $code, self::RESET_CODE_MINUTES));
+        } catch (\Throwable $exception) {
+            report($exception);
+            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+            abort(503, 'The email couldn’t be sent right now. Please try again in a few minutes.');
+        }
+
+        return $sent;
+    }
+
+    /** Sets a new password with the emailed code, signs every device out, and signs this one in. */
+    public function resetPassword(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email', 'max:150'],
+            'code' => ['required', 'digits:6'],
+            'password' => ['required', 'string', 'confirmed', 'min:8'],
+        ]);
+        $email = trim($data['email']);
+        $user = User::where('email', $email)->first();
+        $reset = $user ? DB::table('password_reset_tokens')->where('email', $user->email)->first() : null;
+        $invalid = fn (string $message) => throw ValidationException::withMessages(['code' => $message]);
+
+        if (! $reset || now()->subMinutes(self::RESET_CODE_MINUTES)->gt($reset->created_at)) $invalid('This code has expired or isn’t right. Ask for a new code.');
+        if (! Hash::check($data['code'], $reset->token)) {
+            $left = self::RESET_CODE_ATTEMPTS - $reset->attempts - 1;
+            if ($left <= 0) {
+                DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+                $invalid('Too many wrong codes. Ask for a new code.');
+            }
+            DB::table('password_reset_tokens')->where('email', $user->email)->increment('attempts');
+            $invalid($left === 1 ? 'That code isn’t right. You have 1 try left.' : "That code isn’t right. You have {$left} tries left.");
+        }
+        // Staff passwords open the admin tools, so they are also checked against known leaked passwords.
+        if ($user->isStaff()) $request->validate(['password' => [Password::min(8)->uncompromised()]]);
+
+        DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+        $user->update(['password' => $data['password'], 'must_change_password' => false]);
+        $user->tokens()->delete();
+        \App\Models\ActivityLog::record('account.password_reset_by_email', $user, [], $user->name, $user);
+
+        return response()->json(['data' => new UserResource($user->fresh()), 'token' => $this->issueToken($user), 'message' => 'Your password has been changed.']);
     }
 
     public function logout(Request $request): \Illuminate\Http\JsonResponse { $request->user()->currentAccessToken()?->delete(); return response()->json(['message' => 'Logged out.']); }

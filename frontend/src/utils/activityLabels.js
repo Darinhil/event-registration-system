@@ -20,6 +20,7 @@ const ACTIONS = {
   'account.role_changed': 'Changed a role',
   'account.password_reset': 'Reset a password',
   'account.password_changed': 'Changed their own password',
+  'account.password_reset_by_email': 'Reset their password with an emailed code',
   'account.deleted': 'Deleted an account',
   'account.signed_out_elsewhere': 'Signed out their other devices',
   'registrant.updated': 'Edited a registrant',

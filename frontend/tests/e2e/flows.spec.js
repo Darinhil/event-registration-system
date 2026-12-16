@@ -22,6 +22,24 @@ test('a Master Admin sees every account, sorted by role, with the role guide', a
   await expect(page.locator('dialog[open] .aa-guide-role')).toHaveCount(7)
 })
 
+test('forgot password: the email carries over, a code is asked for, and a wrong one is refused @phone', async ({ page }) => {
+  await page.goto('/login')
+  await page.locator('#login-identifier').fill('attendee@example.com')
+  await page.getByRole('button', { name: 'Forgot password?' }).click()
+  await expect(page.locator('#fp-email')).toHaveValue('attendee@example.com')
+  await page.getByRole('button', { name: 'Send code' }).click()
+
+  // The test server keeps emails to itself, so try a wrong code.
+  await expect(page.locator('#fp-title')).toHaveText('Check your email')
+  await expect(page.getByRole('button', { name: /Send a new code in \d+s/ })).toBeDisabled()
+  await page.locator('#fp-code').fill('000000')
+  await page.locator('#fp-password').fill('A-brand-new-pass-1')
+  await page.locator('#fp-password-confirm').fill('A-brand-new-pass-1')
+  await page.getByRole('button', { name: 'Change password and sign in' }).click()
+  await expect(page.locator('#fp-code-error')).toContainText('You have 4 tries left')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+})
+
 test('a Manager only reaches the Personnel Portal', async ({ page }) => {
   await signIn(page, 'manager@example.com')
   await page.goto('/admin/admin-accounts')

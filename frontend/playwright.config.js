@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 const backend = join(dirname(fileURLToPath(import.meta.url)), '..', 'backend')
 export const E2E_DATABASE = join(backend, 'database', 'e2e.sqlite').replaceAll('\\', '/')
 export const API_URL = 'http://localhost:8010/api'
-const serverEnv = { ...process.env, APP_ENV: 'local', APP_DEBUG: 'false', DB_CONNECTION: 'sqlite', DB_DATABASE: E2E_DATABASE, CACHE_STORE: 'array' }
+const serverEnv = { ...process.env, APP_ENV: 'local', APP_DEBUG: 'false', DB_CONNECTION: 'sqlite', DB_DATABASE: E2E_DATABASE, CACHE_STORE: 'array', MAIL_MAILER: 'array' }
 
 export default defineConfig({
   testDir: 'tests/e2e',

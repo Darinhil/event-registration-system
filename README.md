@@ -59,6 +59,17 @@ The browser tests use a throwaway database (`backend/database/e2e.sqlite`, rebui
 3. Frontend `.env`: `VITE_API_URL` and `VITE_PUBLIC_APP_URL`, then `npm ci` and `npm run build`. Serve `dist/` with all unknown paths falling back to `index.html`.
 4. Serve both over HTTPS: browsers only allow the QR scanner's camera on HTTPS.
 
+## Sending email
+
+"Forgot password?" emails a 6-digit code (valid 15 minutes, 5 tries). Mail goes out through a Gmail account:
+
+1. On that Google account, turn on 2-Step Verification (Google Account → Security).
+2. Create an App Password: Google Account → Security → App passwords (or https://myaccount.google.com/apppasswords), name it "Event system", and copy the 16 letters.
+3. In `backend/.env`, set `MAIL_USERNAME` and `MAIL_FROM_ADDRESS` to that Gmail address, paste the 16 letters into `MAIL_PASSWORD` (no spaces), and change `MAIL_MAILER=log` to `MAIL_MAILER=smtp`.
+4. Run `php artisan config:clear` (or `config:cache` in production).
+
+Until then (`MAIL_MAILER=log`) emails are written to `backend/storage/logs/laravel.log`, which is handy for testing. Gmail allows about 500 emails a day. Accounts without an email can't get a code: a Master Admin sets a new password for staff on Admin Accounts; attendees who signed up with only a phone number would need text messages (an SMS service), which is not set up.
+
 ## Access rules
 
 - Roles that can open the admin workspace are listed once in `User::STAFF_ROLES` (mirrored in `frontend/src/stores/auth.js`).

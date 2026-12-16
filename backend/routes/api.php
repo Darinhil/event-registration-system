@@ -32,7 +32,10 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('throttle:10,1')->group(function (): void {
     Route::post('/auth/register', [AuthController::class, 'register']);
     Route::post('/auth/login', [AuthController::class, 'login']);
+    Route::post('/auth/reset-password', [AuthController::class, 'resetPassword']);
 });
+// Each request sends an email, so fewer are allowed.
+Route::post('/auth/forgot-password', [AuthController::class, 'sendResetCode'])->middleware('throttle:5,1');
 Route::get('/events', [EventController::class, 'index']);
 Route::get('/events/{event}/banner', [EventController::class, 'banner'])->name('events.banner');
 Route::get('/events/{event}', [EventController::class, 'show']);
