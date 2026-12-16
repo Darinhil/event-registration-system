@@ -334,7 +334,11 @@
 .at-consent-badge.is-no { background: #f0f4f7; color: #5f7286; }
 .at-reference-time { color: #63778b !important; white-space: nowrap; font-size: .69rem !important; }
 .at-reference-actions-heading { text-align: center !important; }
-.at-cell-actions.at-reference-row-actions { display: flex; justify-content: center; gap: 5px; white-space: normal; }
+/* Stays a table cell (not flex), so its height and bottom line follow the rest of the row. */
+.at-cell-actions.at-reference-row-actions { text-align: center; white-space: nowrap; }
+.at-reference-row-actions .at-icon-action { vertical-align: middle; }
+.at-reference-row-actions .at-icon-action + .at-icon-action { margin-left: 5px; }
+@media (max-width: 720px) { .at-reference-row-actions .at-icon-action + .at-icon-action { margin-left: 0; } }
 .at-icon-action { display: inline-grid; flex: none; place-items: center; width: 27px; height: 27px; padding: 0; border: 1px solid #e1e8ed; border-radius: 6px; background: #fff; color: #60758a; cursor: pointer; }
 .at-icon-action:hover { background: #f7fafb; }
 .at-icon-action.is-edit { border-color: #c4eee3; background: #f4fcf9; color: #078b70; }
