@@ -157,37 +157,47 @@ const onVisible = () => { if (!document.hidden && awaitingScan.value) refreshQui
 onMounted(() => document.addEventListener('visibilitychange', onVisible))
 onBeforeUnmount(() => { clearInterval(pollTimer); document.removeEventListener('visibilitychange', onVisible) })
 
-/* ---------- Questions after check-in (events that ask): photos on social media, and the gift ---------- */
+/* ---------- Questions after check-in: the event's own, or the photo and gift pair ---------- */
 const hasCheckedIn = computed(() => Boolean(registration.value?.checked_in_at || registration.value?.attendance_days?.some((day) => day.checked_in_at)))
-const askAfter = computed(() => Boolean(registration.value?.ask_after_check_in) && hasCheckedIn.value && registration.value?.status !== 'cancelled')
+const questions = computed(() => registration.value?.after_check_in?.questions || [])
+const askAfter = computed(() => questions.value.length > 0 && hasCheckedIn.value && registration.value?.status !== 'cancelled')
 const answeredAfter = computed(() => Boolean(registration.value?.after_check_in_answered_at))
 const editingAnswers = ref(false)
-const answers = reactive({ photo_consent: null, gift_received: null })
+const answers = reactive({})
 const answerError = ref('')
 const answerSaving = ref(false)
-const QUESTIONS = [
-  { key: 'photo_consent', icon: 'camera', km: 'តើយើងអាចបង្ហោះរូបថតរបស់អ្នកពីព្រឹត្តិការណ៍នេះ នៅលើបណ្ដាញសង្គមរបស់យើងបានទេ?', en: 'Can photos of you at this event be posted on our social media?', shortKm: 'រូបថតលើបណ្ដាញសង្គម', shortEn: 'Photos on social media', note: 'អ្នកអាចប្ដូរចម្លើយនេះពេលក្រោយ / You can change this later.' },
-  { key: 'gift_received', icon: 'gift', km: 'តើអ្នកបានទទួលអំណោយរបស់អ្នកហើយឬនៅ?', en: 'Did you receive your gift?', shortKm: 'ទទួលបានអំណោយ', shortEn: 'Gift received' },
-]
-// Events with a gift desk record the gift there, so attendees are asked only about photos.
-const giftDesk = computed(() => Boolean(registration.value?.gift?.enabled))
-const questions = computed(() => (giftDesk.value ? QUESTIONS.filter((question) => question.key !== 'gift_received') : QUESTIONS))
-const answeredCount = computed(() => questions.value.filter((question) => answers[question.key] !== null).length)
-const allAnswered = computed(() => answeredCount.value === questions.value.length)
+const ICONS = { photo_consent: 'camera', gift_received: 'gift', yes_no: 'check-circle', choice: 'list', rating: 'chart-column', text: 'pen' }
+const questionIcon = (question) => ICONS[question.maps_to] || ICONS[question.type] || 'check-circle'
+const isAnswered = (question) => answers[question.id] !== null && answers[question.id] !== undefined && answers[question.id] !== ''
+const answeredCount = computed(() => questions.value.filter(isAnswered).length)
+const allAnswered = computed(() => questions.value.every((question) => !question.required || isAnswered(question)))
+const titleKm = computed(() => ({ 1: 'សំណួរខ្លីមួយ', 2: 'សំណួរខ្លីៗពីរ' }[questions.value.length] || 'សំណួរខ្លីៗ'))
+const titleEn = computed(() => ({ 1: 'One quick question', 2: 'Two quick questions' }[questions.value.length] || `${questions.value.length} quick questions`))
 const yesNo = (value) => (value ? 'បាទ/ចាស / Yes' : 'ទេ / No')
+const savedAnswer = (question) => {
+  const value = registration.value?.after_check_in?.answers?.[question.id]
+  if (value === null || value === undefined || value === '') return '—'
+  if (question.type === 'yes_no') return yesNo(value)
+  return question.type === 'rating' ? `${value} / 5` : String(value)
+}
+const resetAnswers = (from = {}) => {
+  Object.keys(answers).forEach((key) => delete answers[key])
+  questions.value.forEach((question) => { answers[question.id] = from[question.id] ?? (question.type === 'text' ? '' : null) })
+}
+watch(questions, () => { if (!editingAnswers.value) resetAnswers() }, { immediate: true })
 const changeAnswers = () => {
-  answers.photo_consent = registration.value.photo_consent ?? null
-  answers.gift_received = registration.value.gift_received ?? null
+  resetAnswers(registration.value?.after_check_in?.answers || {})
   answerError.value = ''
   editingAnswers.value = true
 }
 const saveAnswers = async () => {
   if (answerSaving.value) return
-  if (!allAnswered.value) { answerError.value = 'សូមឆ្លើយសំណួរទាំងអស់ / Please answer every question.'; return }
+  if (!allAnswered.value) { answerError.value = 'សូមឆ្លើយសំណួរដែលត្រូវការ / Please answer the required questions.'; return }
   answerSaving.value = true
   answerError.value = ''
   try {
-    const { data } = await answerAfterCheckIn(registration.value.id, Object.fromEntries(questions.value.map((question) => [question.key, answers[question.key]])))
+    const given = Object.fromEntries(questions.value.map((question) => [question.id, isAnswered(question) ? answers[question.id] : null]))
+    const { data } = await answerAfterCheckIn(registration.value.id, { answers: given })
     registration.value = data.data
     store.current = data.data
     editingAnswers.value = false
@@ -246,12 +256,12 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
           </div>
         </div>
 
-        <!-- After check-in: two Yes/No questions, when the event asks them. -->
+        <!-- After check-in: the event's questions (Yes/No, choose one, rating, short answer). -->
         <section v-if="askAfter && (!answeredAfter || editingAnswers)" class="rp-ask" aria-labelledby="rp-ask-title">
           <header class="rp-ask__head">
             <span class="rp-ask__badge" aria-hidden="true"><AppIcon name="check-circle" :size="22" /></span>
             <div class="rp-ask__title">
-              <h2 id="rp-ask-title">{{ questions.length === 1 ? 'សំណួរខ្លីមួយ' : 'សំណួរខ្លីៗពីរ' }}<span>{{ questions.length === 1 ? 'One quick question' : 'Two quick questions' }}</span></h2>
+              <h2 id="rp-ask-title">{{ titleKm }}<span>{{ titleEn }}</span></h2>
               <p>{{ editingAnswers ? 'ប្ដូរចម្លើយរបស់អ្នក / Update your answers' : 'អ្នកបានចុះវត្តមានហើយ — ឆ្លើយដើម្បីបញ្ចប់ / You’re checked in — answer to finish' }}</p>
             </div>
             <span class="rp-ask__count" role="status" :aria-label="`${answeredCount} of ${questions.length} answered`">{{ answeredCount }}/{{ questions.length }}</span>
@@ -259,23 +269,40 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
           <div class="rp-ask__progress" aria-hidden="true"><span :style="{ width: `${(answeredCount / questions.length) * 100}%` }" /></div>
 
           <form class="rp-ask__form" novalidate @submit.prevent="saveAnswers">
-            <fieldset v-for="(question, index) in questions" :key="question.key" class="rp-ask__q" :class="{ 'is-answered': answers[question.key] !== null }">
+            <fieldset v-for="(question, index) in questions" :key="question.id" class="rp-ask__q" :class="{ 'is-answered': isAnswered(question) }">
               <legend>
-                <span class="rp-ask__icon" aria-hidden="true"><AppIcon :name="answers[question.key] !== null ? 'check' : question.icon" :size="18" /></span>
+                <span class="rp-ask__icon" aria-hidden="true"><AppIcon :name="isAnswered(question) ? 'check' : questionIcon(question)" :size="18" /></span>
                 <span class="rp-ask__text">
-                  <span v-if="questions.length > 1" class="rp-ask__step">សំណួរ {{ index + 1 }} · Question {{ index + 1 }}</span>
-                  <span lang="km" class="rp-ask__km">{{ question.km }}</span>
-                  <span class="rp-ask__en">{{ question.en }}</span>
+                  <span v-if="questions.length > 1" class="rp-ask__step">សំណួរ {{ index + 1 }} · Question {{ index + 1 }}<template v-if="!question.required"> · ស្រេចចិត្ត / Optional</template></span>
+                  <span v-if="question.label_km" lang="km" class="rp-ask__km">{{ question.label_km }}</span>
+                  <span :class="question.label_km ? 'rp-ask__en' : 'rp-ask__km'">{{ question.label }}</span>
                 </span>
               </legend>
-              <div class="rp-ask__choices">
-                <label v-for="choice in [true, false]" :key="String(choice)" class="rp-ask__choice" :class="[choice ? 'is-yes' : 'is-no', { 'is-on': answers[question.key] === choice }]">
-                  <input v-model="answers[question.key]" type="radio" :name="question.key" :value="choice" />
+              <div v-if="question.type === 'yes_no'" class="rp-ask__choices">
+                <label v-for="choice in [true, false]" :key="String(choice)" class="rp-ask__choice" :class="[choice ? 'is-yes' : 'is-no', { 'is-on': answers[question.id] === choice }]">
+                  <input v-model="answers[question.id]" type="radio" :name="question.id" :value="choice" />
                   <span class="rp-ask__dot" aria-hidden="true"><AppIcon :name="choice ? 'check' : 'x'" :size="14" /></span>
                   <span class="rp-ask__word"><span lang="km">{{ choice ? 'បាទ/ចាស' : 'ទេ' }}</span><small>{{ choice ? 'Yes' : 'No' }}</small></span>
                 </label>
               </div>
-              <p v-if="question.note" class="rp-ask__note">{{ question.note }}</p>
+              <div v-else-if="question.type === 'choice'" class="rp-ask__options">
+                <label v-for="option in question.options" :key="option" class="rp-ask__choice is-yes" :class="{ 'is-on': answers[question.id] === option }">
+                  <input v-model="answers[question.id]" type="radio" :name="question.id" :value="option" />
+                  <span class="rp-ask__dot" aria-hidden="true"><AppIcon name="check" :size="14" /></span>
+                  <span class="rp-ask__word">{{ option }}</span>
+                </label>
+              </div>
+              <div v-else-if="question.type === 'rating'" class="rp-ask__rating">
+                <div class="rp-ask__stars" role="radiogroup" :aria-label="question.label">
+                  <label v-for="score in 5" :key="score" class="rp-ask__choice is-yes" :class="{ 'is-on': answers[question.id] === score }">
+                    <input v-model="answers[question.id]" type="radio" :name="question.id" :value="score" />
+                    <span class="rp-ask__score">{{ score }}</span>
+                  </label>
+                </div>
+                <p class="rp-ask__scale"><span>1 · ខ្សោយ / Poor</span><span>5 · ល្អណាស់ / Excellent</span></p>
+              </div>
+              <textarea v-else v-model="answers[question.id]" class="rp-ask__input" rows="3" maxlength="1000" :aria-label="question.label" placeholder="សរសេរចម្លើយរបស់អ្នក / Type your answer"></textarea>
+              <p v-if="question.maps_to === 'photo_consent'" class="rp-ask__note">អ្នកអាចប្ដូរចម្លើយនេះពេលក្រោយ / You can change this later.</p>
             </fieldset>
 
             <p v-if="answerError" class="rp-ask__error" role="alert"><AppIcon name="alert-circle" :size="16" />{{ answerError }}</p>
@@ -285,7 +312,7 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
                 <AppIcon name="check" :size="17" />{{ answerSaving ? 'កំពុងរក្សាទុក… / Saving…' : 'រក្សាទុកចម្លើយ / Save answers' }}
               </button>
             </div>
-            <p v-if="!allAnswered" id="rp-ask-hint" class="rp-ask__hint">{{ questions.length === 1 ? 'ជ្រើសចម្លើយ ដើម្បីរក្សាទុក / Choose an answer to save' : 'ឆ្លើយសំណួរទាំងពីរ ដើម្បីរក្សាទុក / Answer both questions to save' }}</p>
+            <p v-if="!allAnswered" id="rp-ask-hint" class="rp-ask__hint">ឆ្លើយសំណួរដែលត្រូវការ ដើម្បីរក្សាទុក / Answer the required questions to save</p>
           </form>
         </section>
 
@@ -298,10 +325,10 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
             <button type="button" class="rp-btn rp-btn--ghost rp-ask__change" @click="changeAnswers"><AppIcon name="pen" :size="14" />ប្ដូរ / Change</button>
           </header>
           <ul class="rp-ask__summary">
-            <li v-for="question in questions" :key="question.key">
-              <span class="rp-ask__icon" aria-hidden="true"><AppIcon :name="question.icon" :size="16" /></span>
-              <span class="rp-ask__text"><span lang="km" class="rp-ask__km">{{ question.shortKm }}</span><span class="rp-ask__en">{{ question.shortEn }}</span></span>
-              <strong :class="registration[question.key] ? 'is-yes' : 'is-no'"><AppIcon :name="registration[question.key] ? 'check' : 'x'" :size="13" />{{ yesNo(registration[question.key]) }}</strong>
+            <li v-for="question in questions" :key="question.id">
+              <span class="rp-ask__icon" aria-hidden="true"><AppIcon :name="questionIcon(question)" :size="16" /></span>
+              <span class="rp-ask__text"><span v-if="question.label_km" lang="km" class="rp-ask__km">{{ question.label_km }}</span><span class="rp-ask__en">{{ question.label }}</span></span>
+              <strong :class="question.type === 'yes_no' && registration.after_check_in?.answers?.[question.id] === false ? 'is-no' : 'is-yes'">{{ savedAnswer(question) }}</strong>
             </li>
           </ul>
         </section>
@@ -390,6 +417,17 @@ watch(() => route.query.id, () => { checkedInNow.value = ''; editingAnswers.valu
 .rp-gift { display: inline-flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 6px 12px; border-radius: 999px; background: #fff4dc; color: #8a5a06; font-size: .84rem; font-weight: 650; }
 .rp-gift.is-given { background: #f3e8ff; color: #6b21a8; }
 .rp-gift svg { flex: none; }
+
+.rp-ask__options { display: grid; gap: 8px; }
+.rp-ask__options .rp-ask__choice { justify-content: flex-start; }
+.rp-ask__stars { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.rp-ask__stars .rp-ask__choice { justify-content: center; min-height: 48px; padding: 0; }
+.rp-ask__score { font-size: 1.05rem; font-weight: 800; }
+.rp-ask__scale { display: flex; justify-content: space-between; gap: 8px; margin: 6px 0 0; color: var(--rp-muted); font-size: .76rem; }
+.rp-ask__input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1.5px solid #d5e0ea; border-radius: 12px; background: #fff; color: var(--rp-ink); font: inherit; font-size: .9rem; resize: vertical; }
+.rp-ask__input:focus { border-color: var(--rp-brand); outline: none; box-shadow: 0 0 0 3px rgba(11, 127, 98, .16); }
+.rp-ask__summary .rp-ask__text { flex: 1; }
+.rp-ask__summary strong { max-width: 50%; overflow-wrap: anywhere; text-align: right; }
 
 /* Questions after check-in */
 .rp-ask { overflow: hidden; margin: 0 0 16px; border: 1px solid #cdeadf; border-radius: 20px; background: #fff; box-shadow: 0 18px 40px -28px rgba(11, 127, 98, .6); }

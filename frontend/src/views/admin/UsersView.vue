@@ -8,6 +8,7 @@ import { getUsers } from '../../services/adminService'
 import { eventPhase as phaseOf } from '../../utils/eventStats'
 import { ageCode, genderCode } from '../../utils/registrationCodes'
 import { downloadTablePdf } from '../../utils/pdfDownload'
+import { answerText } from '../../utils/checkInQuestions'
 
 const route = useRoute()
 const router = useRouter()
@@ -222,6 +223,9 @@ const sortOptions = [
   { value: 'checkin-asc', label: 'Earliest check-ins' },
 ]
 const filteredRows = computed(() => rows.value.filter(matchesFilters).sort(sorters[sortBy.value] || sorters['name-asc']))
+// The event's own questions after check-in (photo consent and the gift already have their columns).
+const afterQuestions = computed(() => (rows.value.find((row) => row.registration?.after_check_in)?.registration.after_check_in.questions || []).filter((question) => !question.maps_to))
+const afterAnswer = (row, question) => answerText(question, row.registration?.after_check_in?.answers?.[question.id])
 const sortColumn = (column) => {
   const [current, direction] = sortBy.value.split('-')
   const first = column === 'name' ? 'asc' : 'desc'
@@ -586,7 +590,7 @@ const exportFilteredExcel = async () => {
   try {
     const XLSX = await import('xlsx')
     const baseHeaders = ['#', 'Full Name', 'Registration Code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Gift received', 'Ethnicity', 'Disability', 'Registered At', 'Status', 'Checked-in Time']
-    const headers = [...baseHeaders, ...dynamicColumns.value.map((field) => field.label)]
+    const headers = [...baseHeaders, ...afterQuestions.value.map((question) => question.label), ...dynamicColumns.value.map((field) => field.label)]
     const rowsOut = filteredRows.value.map((row, index) => [
       index + 1,
       row.name,
@@ -602,12 +606,14 @@ const exportFilteredExcel = async () => {
       row.registeredAt ? dateTimeLabel(row.registeredAt) : '-',
       row.checkedInAt ? 'Checked in' : 'Not checked in',
       row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '-',
+      ...afterQuestions.value.map((question) => afterAnswer(row, question).replace('—', '-')),
       ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)).replace('—', '-')),
     ])
     const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rowsOut])
     worksheet['!cols'] = [
       { wch: 6 }, { wch: 28 }, { wch: 18 }, { wch: 28 }, { wch: 16 }, { wch: 12 },
       { wch: 10 }, { wch: 12 }, { wch: 14 }, { wch: 20 }, { wch: 30 }, { wch: 22 }, { wch: 16 }, { wch: 22 },
+      ...afterQuestions.value.map(() => ({ wch: 24 })),
       ...dynamicColumns.value.map(() => ({ wch: 22 })),
     ]
     worksheet['!autofilter'] = { ref: `A1:${XLSX.utils.encode_col(headers.length - 1)}${rowsOut.length + 1}` }
@@ -637,8 +643,8 @@ const pdfTable = () => {
   return {
     title,
     subtitle: `${date}${date ? ' · ' : ''}${filteredRows.value.length} ${filteredRows.value.length === 1 ? 'attendee' : 'attendees'}`,
-    headers: ['#', 'Full name', 'Registration code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Gift received', 'Status', 'Checked-in time', ...dynamicColumns.value.map((field) => field.label)],
-    rows: filteredRows.value.map((row, index) => [index + 1, row.name, row.code || '—', row.email || '—', row.phone || '—', row.gender || '—', row.age || '—', row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '', row.gift || '—', row.checkedInAt ? 'Checked in' : 'Not checked in', row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '—', ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)))]),
+    headers: ['#', 'Full name', 'Registration code', 'Email', 'Phone', 'Gender', 'Age', 'Photo/Media', 'Gift received', 'Status', 'Checked-in time', ...afterQuestions.value.map((question) => question.label), ...dynamicColumns.value.map((field) => field.label)],
+    rows: filteredRows.value.map((row, index) => [index + 1, row.name, row.code || '—', row.email || '—', row.phone || '—', row.gender || '—', row.age || '—', row.checkedInAt ? (row.photoConsent ? 'Yes' : 'No') : '', row.gift || '—', row.checkedInAt ? 'Checked in' : 'Not checked in', row.checkedInAt ? dateTimeLabel(row.checkedInAt) : '—', ...afterQuestions.value.map((question) => afterAnswer(row, question)), ...dynamicColumns.value.map((field) => formatAnswer(formFieldAnswer(row.registration, field)))]),
   }
 }
 
@@ -918,6 +924,7 @@ onBeforeUnmount(() => {
                 <div><dt>Age</dt><dd>{{ detailRow.age || '—' }}</dd></div>
                 <div v-if="detailRow.checkedInAt"><dt>Photo/Media consent</dt><dd>{{ detailRow.photoConsent ? 'Yes' : 'No' }}</dd></div>
                 <div v-if="detailRow.gift"><dt>Gift received</dt><dd>{{ detailRow.gift }}</dd></div>
+                <div v-for="question in afterQuestions" :key="question.id"><dt>{{ question.label }}</dt><dd>{{ afterAnswer(detailRow, question) }}</dd></div>
                 <div><dt>Ethnicity</dt><dd>{{ detailRow.ethnicity || '—' }}</dd></div>
                 <div><dt>Disability</dt><dd>{{ detailRow.disabilities.join(', ') || 'None reported' }}</dd></div>
               </dl>

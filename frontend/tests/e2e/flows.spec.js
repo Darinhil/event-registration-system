@@ -68,7 +68,7 @@ test('an attendee sees their checked-in pass and answers the photo question @pho
   await expect(page.locator('.rp-ask__q')).toHaveCount(1)
   await page.locator('.rp-ask__choice', { hasText: 'Yes' }).click()
   await page.getByRole('button', { name: /Save answers/ }).click()
-  await expect(page.locator('.rp-ask--done')).toContainText('Photos on social media')
+  await expect(page.locator('.rp-ask--done')).toContainText('Can photos of you at this event be posted on our social media?')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 })
 
@@ -94,4 +94,45 @@ test('the desk keeps checking people in without internet and uploads when it is 
   await expect(page.locator('.ck-offline-card__done')).toContainText('1 offline check-in uploaded', { timeout: 30_000 })
   await expect(page.locator('.ck-log')).toContainText('Live Guest Two', { timeout: 15_000 })
   await expect(page.locator('.ck-offline-card__queue')).toHaveCount(0)
+})
+
+test('an organiser writes their own question after check-in and the attendee answers it', async ({ page, request }) => {
+  await signIn(page, 'master.admin@example.com')
+  // Today's event (event 2): switch the questions on, start from the standard pair, add a multiple-choice one.
+  await page.goto('/admin/events/2/form-builder')
+  await page.getByRole('button', { name: /^Settings/ }).click()
+  await page.getByText('Ask questions after check-in').click()
+  await page.getByRole('button', { name: 'Write your own questions' }).click()
+  await page.getByRole('button', { name: 'Add a question' }).click()
+  const added = page.locator('.fb-q').last()
+  await added.locator('select').selectOption('choice')
+  await added.locator('input.fb-input').first().fill('Which session was most useful?')
+  await added.locator('textarea').fill(['Morning', 'Afternoon'].join(String.fromCharCode(10)))
+  await added.locator('textarea').blur()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+
+  // Saved for real: reload and it is still there (the Settings tab used to lose every change).
+  await page.reload()
+  await page.getByRole('button', { name: /^Settings/ }).click()
+  await expect(page.locator('.fb-q')).toHaveCount(3)
+
+  // Staff check Live Guest Three in; then they answer on their pass.
+  const staff = await (await request.post(`${API_URL}/auth/login`, { data: { identifier: 'master.admin@example.com', password: PASSWORD }, headers: { Accept: 'application/json' } })).json()
+  expect((await request.post(`${API_URL}/check-ins`, { data: { credential: 'LIVE-3' }, headers: { Authorization: `Bearer ${staff.token}`, Accept: 'application/json' } })).status()).toBe(201)
+  await page.evaluate(() => localStorage.clear())
+  await signIn(page, 'live3@example.com')
+  const id = await page.evaluate(async (api) => {
+    const response = await fetch(`${api}/me`, { headers: { Authorization: `Bearer ${localStorage.getItem('event_token')}`, Accept: 'application/json' } })
+    return (await response.json()).data.registrations[0].id
+  }, API_URL)
+  await page.goto(`/registration/success?id=${id}`)
+  await expect(page.locator('.rp-ask__q')).toHaveCount(3)
+  const [photo, gift, session] = [page.locator('.rp-ask__q').nth(0), page.locator('.rp-ask__q').nth(1), page.locator('.rp-ask__q').nth(2)]
+  await photo.locator('.rp-ask__choice', { hasText: 'Yes' }).click()
+  await gift.locator('.rp-ask__choice', { hasText: 'No' }).click()
+  await session.locator('.rp-ask__choice', { hasText: 'Afternoon' }).click()
+  await page.getByRole('button', { name: /Save answers/ }).click()
+  await expect(page.locator('.rp-ask--done')).toContainText('Which session was most useful?')
+  await expect(page.locator('.rp-ask--done')).toContainText('Afternoon')
 })

@@ -6,6 +6,7 @@ use App\Models\Event;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 /**
  * Dedicated endpoints for the visual Form Builder.
@@ -78,7 +79,29 @@ class FormBuilderController extends Controller
             'form_description' => ['nullable', 'string', 'max:1000'],
             'config' => ['nullable', 'array'],
             'config.steps' => ['nullable', 'array'],
+            // Every setting has a rule: Laravel keeps only the parts of `config` it validated, so a setting
+            // without one would be dropped silently (the Settings tab lost all its changes before this list).
+            'config.settings' => ['sometimes', 'array'],
+            'config.settings.registration_start' => ['nullable', 'date_format:Y-m-d'],
+            'config.settings.registration_end' => ['nullable', 'date_format:Y-m-d'],
+            'config.settings.allow_user_edit' => ['sometimes', 'boolean'],
+            'config.settings.max_participants' => ['nullable', 'integer', 'min:1', 'max:1000000'],
+            'config.settings.one_per_account' => ['sometimes', 'boolean'],
+            'config.settings.success_message' => ['nullable', 'string', 'max:500'],
+            'config.settings.show_privacy_policy' => ['sometimes', 'boolean'],
+            'config.settings.require_agreement' => ['sometimes', 'boolean'],
+            'config.settings.terms_url' => ['nullable', 'url', 'max:500'],
+            'config.settings.ask_after_check_in' => ['sometimes', 'boolean'],
             'config.settings.gift_enabled' => ['sometimes', 'boolean'],
+            'config.settings.after_check_in_questions' => ['nullable', 'array', 'max:10'],
+            'config.settings.after_check_in_questions.*.id' => ['required', 'string', 'max:40', 'regex:/^[a-z0-9_-]+$/', 'distinct'],
+            'config.settings.after_check_in_questions.*.type' => ['required', Rule::in(Event::AFTER_CHECK_IN_TYPES)],
+            'config.settings.after_check_in_questions.*.label' => ['required', 'string', 'max:200'],
+            'config.settings.after_check_in_questions.*.label_km' => ['nullable', 'string', 'max:200'],
+            'config.settings.after_check_in_questions.*.options' => ['nullable', 'array', 'max:12'],
+            'config.settings.after_check_in_questions.*.options.*' => ['string', 'max:80'],
+            'config.settings.after_check_in_questions.*.required' => ['boolean'],
+            'config.settings.after_check_in_questions.*.maps_to' => ['nullable', Rule::in(['photo_consent', 'gift_received'])],
             'config.settings.gift_name' => ['nullable', 'string', 'max:80'],
             'config.settings.gift_stock' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'config.steps.*.id' => ['required', 'string', 'max:50'],

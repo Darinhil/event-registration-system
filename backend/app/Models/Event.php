@@ -34,6 +34,40 @@ class Event extends Model
 
         return ['enabled' => (bool) ($settings['gift_enabled'] ?? false), 'name' => trim((string) ($settings['gift_name'] ?? '')) ?: 'Gift', 'stock' => is_numeric($stock) && (int) $stock > 0 ? (int) $stock : null];
     }
+    public const AFTER_CHECK_IN_TYPES = ['yes_no', 'choice', 'rating', 'text'];
+
+    /**
+     * What attendees are asked on their pass after checking in: the organiser's own questions, or the
+     * standard photo and gift pair. The gift question is left out while a gift desk records gifts.
+     */
+    public function afterCheckInQuestions(): array
+    {
+        $settings = $this->form_config['settings'] ?? [];
+        if (! ($settings['ask_after_check_in'] ?? false)) return [];
+        $own = $settings['after_check_in_questions'] ?? null;
+        $questions = is_array($own) && $own !== [] ? $own : self::standardAfterCheckInQuestions();
+        $giftDesk = $this->gift()['enabled'];
+
+        return array_values(array_map(fn (array $question) => [
+            'id' => (string) $question['id'],
+            'type' => in_array($question['type'] ?? null, self::AFTER_CHECK_IN_TYPES, true) ? $question['type'] : 'yes_no',
+            'label' => (string) ($question['label'] ?? ''),
+            'label_km' => ($question['label_km'] ?? null) ?: null,
+            'options' => ($question['type'] ?? null) === 'choice' ? array_values(array_filter((array) ($question['options'] ?? []), 'strlen')) : [],
+            'required' => (bool) ($question['required'] ?? true),
+            'maps_to' => in_array($question['maps_to'] ?? null, ['photo_consent', 'gift_received'], true) ? $question['maps_to'] : null,
+        ], array_filter($questions, fn ($question) => is_array($question) && ! ($giftDesk && ($question['maps_to'] ?? null) === 'gift_received'))));
+    }
+
+    /** The ready-made pair: photos on social media (kept in photo_consent) and the gift (gift_received). */
+    public static function standardAfterCheckInQuestions(): array
+    {
+        return [
+            ['id' => 'photo', 'type' => 'yes_no', 'label' => 'Can photos of you at this event be posted on our social media?', 'label_km' => 'តើយើងអាចបង្ហោះរូបថតរបស់អ្នកពីព្រឹត្តិការណ៍នេះ នៅលើបណ្ដាញសង្គមរបស់យើងបានទេ?', 'required' => true, 'maps_to' => 'photo_consent'],
+            ['id' => 'gift', 'type' => 'yes_no', 'label' => 'Did you receive your gift?', 'label_km' => 'តើអ្នកបានទទួលអំណោយរបស់អ្នកហើយឬនៅ?', 'required' => true, 'maps_to' => 'gift_received'],
+        ];
+    }
+
     public function creator(): BelongsTo { return $this->belongsTo(User::class, 'created_by'); }
     public function scopeVisibleTo(Builder $query, User $user): Builder
     {

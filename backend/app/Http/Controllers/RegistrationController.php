@@ -9,6 +9,8 @@ use App\Services\QRCodeService;
 use App\Services\RegistrationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class RegistrationController extends Controller
@@ -24,21 +26,47 @@ class RegistrationController extends Controller
 
         return new RegistrationResource($registration);
     }
-    /** After check-in, events that ask it let the attendee say whether photos of them may be posted, and whether they got the gift. */
+    /** After check-in, the attendee answers the event's questions on their pass (its own, or the photo and gift pair). */
     public function answerAfterCheckIn(Request $request, Registration $registration): RegistrationResource
     {
         abort_unless($request->user()->id === $registration->user_id, 403, 'You can only answer for your own registration.');
-        abort_unless($registration->event?->form_config['settings']['ask_after_check_in'] ?? false, 422, 'This event doesn’t ask these questions.');
+        $questions = $registration->event?->afterCheckInQuestions() ?? [];
+        abort_if($questions === [], 422, 'This event doesn’t ask these questions.');
         if (! $registration->checkIns()->exists()) throw ValidationException::withMessages(['registration' => 'You can answer these once you’ve checked in.']);
 
-        // Events with a gift desk record the gift there, so attendees are only asked about photos.
-        $giftDesk = $registration->event->gift()['enabled'];
-        $data = $request->validate(['photo_consent' => ['required', 'boolean'], 'gift_received' => [$giftDesk ? 'nullable' : 'required', 'boolean']], [
-            'photo_consent.required' => 'Choose yes or no for photos on social media.',
-            'gift_received.required' => 'Choose yes or no for the gift.',
-        ]);
-        if ($giftDesk) unset($data['gift_received']);
-        $registration->update([...$data, 'after_check_in_answered_at' => now()]);
+        // Answers come as answers[question id]; older pages sent photo_consent and gift_received directly.
+        $answers = $request->input('answers');
+        if (! is_array($answers)) {
+            $answers = collect($questions)->filter(fn (array $question) => $question['maps_to'] && $request->has($question['maps_to']))
+                ->mapWithKeys(fn (array $question) => [$question['id'] => $request->input($question['maps_to'])])->all();
+        }
+        $rules = [];
+        $messages = [];
+        foreach ($questions as $question) {
+            $key = "answers.{$question['id']}";
+            $rules[$key] = [$question['required'] ? 'required' : 'nullable', ...match ($question['type']) {
+                'yes_no' => ['boolean'],
+                'choice' => ['string', Rule::in($question['options'])],
+                'rating' => ['integer', 'between:1,5'],
+                default => ['string', 'max:1000'],
+            }];
+            $messages["{$key}.required"] = 'Please answer: '.$question['label'];
+            $messages["{$key}.in"] = 'Choose one of the answers for: '.$question['label'];
+        }
+        $given = Validator::make(['answers' => $answers], $rules, $messages)->validate()['answers'] ?? [];
+
+        $clean = [];
+        $columns = [];
+        foreach ($questions as $question) {
+            $value = $given[$question['id']] ?? null;
+            if ($value !== null) $value = match ($question['type']) { 'yes_no' => filter_var($value, FILTER_VALIDATE_BOOLEAN), 'rating' => (int) $value, default => trim((string) $value) };
+            if ($question['maps_to']) {
+                if ($value !== null) $columns[$question['maps_to']] = $value;
+            } else {
+                $clean[$question['id']] = $value === '' ? null : $value;
+            }
+        }
+        $registration->update([...$columns, 'after_check_in_answers' => $clean ?: null, 'after_check_in_answered_at' => now()]);
 
         $registration->load('checkIns', 'event');
         $registration->append_form_values();

@@ -71,7 +71,7 @@ class AfterCheckInQuestionsTest extends TestCase
         Sanctum::actingAs($attendee);
 
         $this->putJson("/api/registrations/{$registration->id}/after-check-in", ['photo_consent' => true])
-            ->assertUnprocessable()->assertJsonValidationErrors(['gift_received']);
+            ->assertUnprocessable()->assertJsonValidationErrors(['answers.gift']);
         $this->assertNull($registration->fresh()->after_check_in_answered_at);
     }
 
@@ -105,7 +105,11 @@ class AfterCheckInQuestionsTest extends TestCase
         Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
 
         $response = $this->getJson("/api/admin/events/{$event->id}/check-ins?date=all")->assertOk()
-            ->assertJsonPath('data.after_check_in', ['enabled' => true, 'answered' => 1, 'photos_yes' => 1, 'gift_yes' => 1]);
+            ->assertJsonPath('data.after_check_in.enabled', true)
+            ->assertJsonPath('data.after_check_in.answered', 1)
+            ->assertJsonPath('data.after_check_in.photos_yes', 1)
+            ->assertJsonPath('data.after_check_in.gift_yes', 1)
+            ->assertJsonPath('data.after_check_in.questions.1.id', 'gift');
 
         $rows = collect($response->json('data.check_ins'))->keyBy('registration_id');
         $this->assertTrue($rows[$answered->id]['gift_received']);

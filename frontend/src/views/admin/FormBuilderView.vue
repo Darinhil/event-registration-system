@@ -12,6 +12,7 @@ import {
 } from '../../utils/formFieldTypes'
 import { conditionAnswers, conditionOf, isConditionSource } from '../../utils/formConditions'
 import { copyText } from '../../utils/clipboard'
+import { MAX_QUESTIONS, QUESTION_TYPES, STANDARD_QUESTIONS, newQuestion, questionIssues } from '../../utils/checkInQuestions'
 
 const route = useRoute()
 const eventId = route.params.id
@@ -35,7 +36,7 @@ const activeTab = ref('builder') // builder | settings | publish
 const settings = reactive({
   registration_start: '', registration_end: '', max_participants: null,
   one_per_account: true, allow_user_edit: true, ask_after_check_in: false,
-  gift_enabled: false, gift_name: '', gift_stock: null,
+  gift_enabled: false, gift_name: '', gift_stock: null, after_check_in_questions: [],
   success_message: 'Thank you! Your registration has been received.',
   show_privacy_policy: false, require_agreement: false, terms_url: '',
 })
@@ -118,6 +119,7 @@ const issues = computed(() => {
     }
   }
   const at = (key, message) => list.push({ area: 'settings', key, message })
+  if (settings.ask_after_check_in) questionIssues(settings.after_check_in_questions).forEach((issue) => at(`question-${issue.index}`, issue.message))
   if (settings.registration_start && settings.registration_end && settings.registration_end < settings.registration_start) at('registration_end', 'Registration must close on or after the day it opens.')
   if (!isBlank(settings.max_participants)) {
     const max = Number(settings.max_participants)
@@ -132,6 +134,23 @@ const issues = computed(() => {
   return list
 })
 const fieldIssues = (field) => issues.value.filter((issue) => issue.fieldId === field.id)
+/* ---------- Questions after check-in (empty list = the standard photo and gift pair) ---------- */
+const customQuestions = computed(() => settings.after_check_in_questions || [])
+const startFromStandard = () => { settings.after_check_in_questions = STANDARD_QUESTIONS.map((question) => ({ ...question, options: [...question.options] })); touch() }
+const addQuestion = () => { if (customQuestions.value.length < MAX_QUESTIONS) settings.after_check_in_questions = [...customQuestions.value, newQuestion()]; touch() }
+const removeQuestion = (index) => { settings.after_check_in_questions = customQuestions.value.filter((_, i) => i !== index); touch() }
+const moveQuestion = (index, step) => {
+  const list = [...customQuestions.value]
+  const target = index + step
+  if (target < 0 || target >= list.length) return
+  ;[list[index], list[target]] = [list[target], list[index]]
+  settings.after_check_in_questions = list
+  touch()
+}
+const optionsText = (question) => (question.options || []).join('\n')
+const setOptions = (question, text) => { question.options = text.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 12); touch() }
+const useStandardQuestions = () => { settings.after_check_in_questions = []; touch() }
+
 const settingIssue = (key) => issues.value.find((issue) => issue.key === key)?.message || ''
 const buildIssues = computed(() => issues.value.filter((issue) => issue.area === 'build'))
 const settingsIssues = computed(() => issues.value.filter((issue) => issue.area === 'settings'))
@@ -1080,9 +1099,45 @@ const goWorkflow = (key) => { if (key === 'preview') openPreview(); else activeT
             <label class="fb-switch">
               <input v-model="settings.ask_after_check_in" type="checkbox" @change="touch" />
               <span class="fb-switch-ui" aria-hidden="true"></span>
-              <span><strong>Ask about photos and the gift</strong><small>“Can photos of you be posted on our social media?” and “Did you receive your gift?” — both Yes or No.</small></span>
+              <span><strong>Ask questions after check-in</strong><small>On the attendee’s pass, once they’re checked in.</small></span>
             </label>
-            <p v-if="settings.ask_after_check_in" class="fb-hint">Answers show on the check-in desk and in the registrant export. A photo answer replaces the one from the registration form.<template v-if="settings.gift_enabled"> The gift question is skipped, because the gift desk records gifts.</template></p>
+            <template v-if="settings.ask_after_check_in">
+              <div v-if="!customQuestions.length" class="fb-q-standard">
+                <p><strong>Standard questions:</strong> “Can photos of you be posted on our social media?” and “Did you receive your gift?” (both Yes or No).</p>
+                <button type="button" class="fb-btn fb-btn--ghost fb-btn--sm" @click="startFromStandard"><AppIcon name="pen" :size="15" />Write your own questions</button>
+              </div>
+              <ol v-else class="fb-q-list">
+                <li v-for="(question, index) in customQuestions" :key="question.id" class="fb-q" :class="{ 'is-invalid': settingIssue(`question-${index}`) }">
+                  <div class="fb-q-head">
+                    <span class="fb-q-num">{{ index + 1 }}</span>
+                    <select v-model="question.type" class="fb-input fb-q-type" :aria-label="`Question ${index + 1} answer type`" :disabled="!!question.maps_to" @change="touch">
+                      <option v-for="type in QUESTION_TYPES" :key="type.value" :value="type.value">{{ type.label }}</option>
+                    </select>
+                    <span v-if="question.maps_to" class="fb-q-tag">{{ question.maps_to === 'photo_consent' ? 'Photo consent' : 'Gift' }}</span>
+                    <span class="fb-q-tools">
+                      <button type="button" class="fb-icon-btn fb-icon-btn--sm" :disabled="index === 0" :aria-label="`Move question ${index + 1} up`" @click="moveQuestion(index, -1)"><AppIcon name="arrow-up" :size="15" /></button>
+                      <button type="button" class="fb-icon-btn fb-icon-btn--sm" :disabled="index === customQuestions.length - 1" :aria-label="`Move question ${index + 1} down`" @click="moveQuestion(index, 1)"><AppIcon name="arrow-down" :size="15" /></button>
+                      <button type="button" class="fb-icon-btn fb-icon-btn--sm is-danger" :aria-label="`Remove question ${index + 1}`" @click="removeQuestion(index)"><AppIcon name="trash" :size="15" /></button>
+                    </span>
+                  </div>
+                  <label class="fb-field-label" :for="`fb-q-${question.id}`">Question</label>
+                  <input :id="`fb-q-${question.id}`" v-model="question.label" class="fb-input" maxlength="200" placeholder="e.g. Which session was most useful?" @input="touch" />
+                  <label class="fb-field-label" :for="`fb-q-km-${question.id}`">In Khmer <span>Optional</span></label>
+                  <input :id="`fb-q-km-${question.id}`" v-model="question.label_km" class="fb-input" lang="km" maxlength="200" @input="touch" />
+                  <template v-if="question.type === 'choice'">
+                    <label class="fb-field-label" :for="`fb-q-opt-${question.id}`">Answers to choose from <span>One per line</span></label>
+                    <textarea :id="`fb-q-opt-${question.id}`" class="fb-input" rows="3" :value="optionsText(question)" placeholder="Morning session&#10;Afternoon session" @change="setOptions(question, $event.target.value)"></textarea>
+                  </template>
+                  <label class="fb-q-required"><input v-model="question.required" type="checkbox" @change="touch" />Answer required</label>
+                  <p v-if="settingIssue(`question-${index}`)" class="fb-inline-issue"><AppIcon name="alert-circle" :size="15" />{{ settingIssue(`question-${index}`) }}</p>
+                </li>
+              </ol>
+              <div v-if="customQuestions.length" class="fb-q-actions">
+                <button type="button" class="fb-btn fb-btn--ghost fb-btn--sm" :disabled="customQuestions.length >= MAX_QUESTIONS" @click="addQuestion"><AppIcon name="plus" :size="15" />Add a question</button>
+                <button type="button" class="fb-link" @click="useStandardQuestions">Use the standard questions instead</button>
+              </div>
+              <p class="fb-hint">Answers show on the check-in desk and in the exports, one column per question.<template v-if="settings.gift_enabled"> A gift question is skipped while the gift desk records gifts.</template></p>
+            </template>
           </section>
 
           <section class="fb-panel fb-section">

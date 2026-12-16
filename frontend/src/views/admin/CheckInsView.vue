@@ -8,6 +8,7 @@ import QRCodeDisplay from '../../components/QRCodeDisplay.vue'
 import { useCheckInStore } from '../../stores/checkIn'
 import { useAuthStore } from '../../stores/auth'
 import { giveGift, undoGift } from '../../services/checkInService'
+import { answerText } from '../../utils/checkInQuestions'
 import api from '../../services/api'
 import { findGuest, forgetFinishedLists, getGuestList, newScanId, queueScan, queuedScans, removeScans, saveGuestList, savedGuestLists, searchGuests } from '../../utils/offlineDesk'
 import { getAdminEvents, getEventCheckInSummary, regenerateEventCheckInQr } from '../../services/adminService'
@@ -646,6 +647,8 @@ const regenerate = async () => {
 }
 
 // ----- Log export -----
+// The event's own questions after check-in get a column each (photo and gift already have theirs).
+const ownQuestions = () => (afterCheckIn.value?.questions || []).filter((question) => !question.maps_to)
 const exporting = ref(false)
 const exportError = ref('')
 const exportLog = async () => {
@@ -661,8 +664,8 @@ const exportLog = async () => {
   } finally {
     exporting.value = false
   }
-  const header = ['Attendee', 'Registration code', 'Day', 'Email', 'Phone', 'Photo/Media', ...(gifts.value || afterCheckIn.value?.enabled ? ['Gift received'] : []), 'Check-in date', 'Check-in time', 'Checked in by']
-  const rows = items.map((item) => [item.name, item.registration_code, item.day_number ? `Day ${item.day_number} (${item.attendance_date})` : item.attendance_date || '', item.email, item.phone, item.photo_consent ? 'Yes' : 'No', ...(gifts.value || afterCheckIn.value?.enabled ? [giftLabel(item)] : []), checkInParts(item.checked_in_at).date, checkInParts(item.checked_in_at).time, item.checked_in_by])
+  const header = ['Attendee', 'Registration code', 'Day', 'Email', 'Phone', 'Photo/Media', ...(gifts.value || afterCheckIn.value?.enabled ? ['Gift received'] : []), ...ownQuestions().map((question) => question.label), 'Check-in date', 'Check-in time', 'Checked in by']
+  const rows = items.map((item) => [item.name, item.registration_code, item.day_number ? `Day ${item.day_number} (${item.attendance_date})` : item.attendance_date || '', item.email, item.phone, item.photo_consent ? 'Yes' : 'No', ...(gifts.value || afterCheckIn.value?.enabled ? [giftLabel(item)] : []), ...ownQuestions().map((question) => answerText(question, item.after_answers?.[question.id])), checkInParts(item.checked_in_at).date, checkInParts(item.checked_in_at).time, item.checked_in_by])
   const blob = new Blob(['﻿' + toCsv(header, rows)], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')

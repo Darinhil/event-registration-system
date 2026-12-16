@@ -13,7 +13,7 @@ class Registration extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['user_id', 'event_id', 'form_data', 'registration_code', 'event_name', 'event_date', 'event_location', 'full_name', 'gender', 'age', 'phone', 'email', 'organization', 'profile_photo', 'emergency_contact_name', 'emergency_contact_phone', 'age_group', 'disability_type', 'address', 'business_entity', 'position', 'telephone', 'photo_consent', 'gift_received', 'after_check_in_answered_at', 'signature', 'qr_token', 'status'];
+    protected $fillable = ['user_id', 'event_id', 'form_data', 'registration_code', 'event_name', 'event_date', 'event_location', 'full_name', 'gender', 'age', 'phone', 'email', 'organization', 'profile_photo', 'emergency_contact_name', 'emergency_contact_phone', 'age_group', 'disability_type', 'address', 'business_entity', 'position', 'telephone', 'photo_consent', 'gift_received', 'after_check_in_answered_at', 'after_check_in_answers', 'signature', 'qr_token', 'status'];
 
     protected $appends = [];
 
@@ -27,7 +27,7 @@ class Registration extends Model
 
     protected function casts(): array
     {
-        return ['event_date' => 'datetime', 'photo_consent' => 'boolean', 'gift_received' => 'boolean', 'after_check_in_answered_at' => 'datetime', 'age' => 'integer', 'form_data' => 'array'];
+        return ['event_date' => 'datetime', 'photo_consent' => 'boolean', 'gift_received' => 'boolean', 'after_check_in_answered_at' => 'datetime', 'after_check_in_answers' => 'array', 'age' => 'integer', 'form_data' => 'array'];
     }
 
     public function user(): BelongsTo { return $this->belongsTo(User::class); }
@@ -37,6 +37,17 @@ class Registration extends Model
     public function checkIns(): HasMany { return $this->hasMany(CheckIn::class); }
     /** The latest check-in: whether this person has checked in at all. */
     public function checkIn(): HasOne { return $this->hasOne(CheckIn::class)->latestOfMany(); }
+    /** Answers after check-in by question id; photo consent and the gift come from their own columns once answered. */
+    public function afterCheckInAnswers(array $questions): array
+    {
+        if (! $this->after_check_in_answered_at) return [];
+        $stored = (array) ($this->after_check_in_answers ?? []);
+
+        return collect($questions)->mapWithKeys(fn (array $question) => [
+            $question['id'] => $question['maps_to'] ? $this->{$question['maps_to']} : ($stored[$question['id']] ?? null),
+        ])->all();
+    }
+
     /** The gift handed over at the event's gift desk, when the event gives one. */
     public function giftHandout(): HasOne { return $this->hasOne(GiftHandout::class); }
 

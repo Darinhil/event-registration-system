@@ -438,7 +438,7 @@ class AdminController extends Controller
         $checkedIn = $checkInsOfDay()->distinct()->count('registration_id');
 
         $log = $checkInsOfDay()
-            ->with(['registration:id,user_id,registration_code,full_name,email,phone,photo_consent,gift_received,after_check_in_answered_at', 'registration.user:id,name,email,phone', 'registration.giftHandout.giver:id,name', 'staff:id,name'])
+            ->with(['registration:id,user_id,registration_code,full_name,email,phone,photo_consent,gift_received,after_check_in_answered_at,after_check_in_answers', 'registration.user:id,name,email,phone', 'registration.giftHandout.giver:id,name', 'staff:id,name'])
             ->orderByDesc('checked_in_at')->orderByDesc('id');
         if (isset($data['after_id'])) {
             $log->where('id', '>', $data['after_id']);
@@ -447,6 +447,7 @@ class AdminController extends Controller
             $log->where(fn ($query) => $query->where('checked_in_at', '<', $at)->orWhere(fn ($same) => $same->where('checked_in_at', $at)->where('id', '<', $data['before_id'])));
         }
         $full = $request->boolean('full');
+        $afterQuestions = $event->afterCheckInQuestions();
         $rows = $full ? $log->limit(20000)->get() : $log->limit(self::DESK_LOG_PAGE + 1)->get();
         $hasMore = ! $full && ! isset($data['after_id']) && $rows->count() > self::DESK_LOG_PAGE;
 
@@ -456,19 +457,20 @@ class AdminController extends Controller
             'gifts' => GiftController::summary($event),
             // Answers attendees gave on their pass after checking in, for events that ask.
             'after_check_in' => [
-                'enabled' => (bool) ($event->form_config['settings']['ask_after_check_in'] ?? false),
+                'enabled' => $afterQuestions !== [],
+                'questions' => $afterQuestions,
                 'answered' => (clone $registrations)->whereNotNull('after_check_in_answered_at')->count(),
                 'photos_yes' => (clone $registrations)->whereNotNull('after_check_in_answered_at')->where('photo_consent', true)->count(),
                 'gift_yes' => (clone $registrations)->where('gift_received', true)->count(),
             ],
             'date' => $date,
             'days' => $this->eventDays($event, $total, $this->presentByEventDay([$event->id])[$event->id] ?? []),
-            'check_ins' => $rows->take($full ? $rows->count() : self::DESK_LOG_PAGE)->map(fn (CheckIn $checkIn) => $this->presentDeskCheckIn($checkIn, $event))->values(),
+            'check_ins' => $rows->take($full ? $rows->count() : self::DESK_LOG_PAGE)->map(fn (CheckIn $checkIn) => $this->presentDeskCheckIn($checkIn, $event, $afterQuestions))->values(),
             'log' => ['total' => $checkInsOfDay()->count(), 'has_more' => $hasMore, 'page_size' => self::DESK_LOG_PAGE],
         ]]);
     }
 
-    private function presentDeskCheckIn(CheckIn $checkIn, Event $event): array
+    private function presentDeskCheckIn(CheckIn $checkIn, Event $event, array $afterQuestions = []): array
     {
         $registration = $checkIn->registration;
 
@@ -485,6 +487,7 @@ class AdminController extends Controller
             'photo_consent' => (bool) $registration->photo_consent,
             'gift_received' => $registration->gift_received,
             'answered_after_check_in' => $registration->after_check_in_answered_at !== null,
+            'after_answers' => (object) $registration->afterCheckInAnswers($afterQuestions),
             'gift_given_at' => $registration->giftHandout?->given_at?->toIso8601String(),
             'gift_given_by' => $registration->giftHandout?->giver?->name,
             'checked_in_by' => $checkIn->staff?->name,

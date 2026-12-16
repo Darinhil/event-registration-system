@@ -358,3 +358,18 @@
 @media (prefers-reduced-motion: reduce) {
   .fb-shell *, .fb-preview *, .fb-toast { animation: none !important; transition: none !important; }
 }
+
+/* Questions after check-in */
+.fb-q-standard { display: grid; gap: 10px; justify-items: start; margin-top: 4px; padding: 12px 14px; border: 1px dashed #cfdbe7; border-radius: 12px; background: #fbfcfd; font-size: .86rem; }
+.fb-q-standard p { margin: 0; }
+.fb-q-list { display: grid; gap: 12px; margin: 4px 0 0; padding: 0; list-style: none; }
+.fb-q { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid #e3e9f0; border-radius: 12px; background: #fbfcfd; }
+.fb-q.is-invalid { border-color: #f5c2bd; background: #fffafa; }
+.fb-q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 4px; }
+.fb-q-num { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 50%; background: #e8f5f0; color: #0b7f62; font-size: .8rem; font-weight: 800; }
+.fb-q-type { width: auto; min-width: 150px; }
+.fb-q-tag { padding: 2px 8px; border-radius: 999px; background: #eef2f6; color: #3c5066; font-size: .74rem; font-weight: 700; }
+.fb-q-tools { display: inline-flex; gap: 4px; margin-left: auto; }
+.fb-q-required { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: .86rem; }
+.fb-q-required input { width: 16px; height: 16px; margin: 0; accent-color: #0b7f62; }
+.fb-q-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; }
