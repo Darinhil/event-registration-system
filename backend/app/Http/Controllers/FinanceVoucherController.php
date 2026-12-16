@@ -3,32 +3,27 @@
 namespace App\Http\Controllers;
 
 use App\Models\FinanceVoucher;
+use App\Models\Team;
+use App\Support\Approvals;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class FinanceVoucherController extends Controller
 {
+    /** At each status: the action that comes next and the team authority that signs it. */
+    private const NEXT_STEP = ['prepared' => ['check', 'checker'], 'checked' => ['verify', 'verifier'], 'verified' => ['approve', 'approver']];
+
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        // Managers check, Event Admins verify, and Master Admins approve.
-        // Admins can cover earlier stages when another user prepared the voucher.
-        $queueStatuses = match ($user->role) {
-            'manager' => ['prepared'],
-            'event_admin' => ['prepared', 'checked'],
-            'admin' => ['prepared', 'checked', 'verified', 'approved'],
-            default => [],
-        };
+        // Their own vouchers, and others' waiting at a step they may sign (their team authority; see canAct).
         $query = FinanceVoucher::query();
         if (! $user->isMasterAdmin()) {
-            $query->where(function (Builder $records) use ($user, $queueStatuses): void {
-                $records->where('user_id', $user->id);
-                if ($queueStatuses !== []) {
-                    $records->orWhere(fn (Builder $queue) => $queue->where('user_id', '!=', $user->id)->whereIn('payload->workflowStatus', $queueStatuses));
-                }
-            });
+            $query->where(fn (Builder $records) => $records->where('user_id', $user->id)
+                ->orWhere(fn (Builder $queue) => $queue->where('user_id', '!=', $user->id)->whereIn('payload->workflowStatus', array_keys(self::NEXT_STEP))));
         }
         $vouchers = $query->with('user:id,name')->latest('updated_at')->limit(200)->get()
             ->map(fn (FinanceVoucher $voucher): array => $this->present($voucher, $user))
@@ -79,16 +74,18 @@ class FinanceVoucherController extends Controller
             $record = FinanceVoucher::query()->lockForUpdate()->findOrFail($financeVoucher);
             $from = $record->payload['workflowStatus'] ?? 'draft';
             $next = ['prepare' => ['draft' => 'prepared'], 'check' => ['prepared' => 'checked'], 'verify' => ['checked' => 'verified'], 'approve' => ['verified' => 'approved']];
-            $roles = ['check' => ['manager', 'event_admin', 'admin'], 'verify' => ['event_admin', 'admin'], 'approve' => ['admin']];
             abort_unless(isset($next[$data['action']][$from]), 422, 'This workflow action is not available at the current stage.');
+            $teamId = isset($record->payload['teamId']) ? (int) $record->payload['teamId'] : null;
 
             if ($data['action'] === 'prepare') {
                 abort_unless($record->user_id === $user->id, 403, 'Only the voucher owner can prepare it.');
+                Approvals::assertMaker($user, $teamId, 'voucher');
             } else {
                 $events = $record->payload['financeWorkflow']['events'] ?? [];
                 $previousActors = collect($events)->pluck('actor_id')->map(fn ($id) => (int) $id)->all();
                 abort_unless($record->user_id !== $user->id && ! in_array((int) $user->id, $previousActors, true), 403, 'A different staff member must complete each workflow stage.');
-                abort_unless(in_array($user->role, $roles[$data['action']], true), 403, 'Your role cannot complete this workflow stage.');
+                $authority = self::NEXT_STEP[$from][1];
+                abort_unless(Approvals::canSign($user, $teamId, $authority), 403, 'You can’t sign this step. It needs '.Approvals::waitingFor($teamId, $authority).'.');
             }
 
             $payload = $record->payload ?? [];
@@ -118,10 +115,12 @@ class FinanceVoucherController extends Controller
         $status = $payload['workflowStatus'] ?? 'draft';
         $canEdit = $voucher->user_id === $viewer->id && $status === 'draft';
         $canAct = $this->canAct($voucher, $viewer);
+        $team = $this->team($payload);
         $visiblePayload = $full ? $payload : [
             'workflowStatus' => $status,
             'department' => $payload['department'] ?? null,
             'projectName' => $payload['projectName'] ?? null,
+            'teamId' => $payload['teamId'] ?? null,
             'fiscalYear' => $payload['fiscalYear'] ?? null,
             'lines' => collect($payload['lines'] ?? [])->map(static fn (array $line): array => ['amount' => $line['amount'] ?? 0])->all(),
             'financeWorkflow' => $payload['financeWorkflow'] ?? ['events' => []],
@@ -137,6 +136,8 @@ class FinanceVoucherController extends Controller
             'updated_at' => $voucher->updated_at?->toIso8601String(),
             'can_edit' => $canEdit,
             'can_act' => $canAct,
+            'team' => $team,
+            'waiting_for' => isset(self::NEXT_STEP[$status]) ? Approvals::waitingFor($team['id'] ?? null, self::NEXT_STEP[$status][1]) : null,
             'payload' => $visiblePayload,
         ];
     }
@@ -146,17 +147,23 @@ class FinanceVoucherController extends Controller
         $payload = $voucher->payload ?? [];
         $status = $payload['workflowStatus'] ?? 'draft';
         if ($status === 'draft') return $voucher->user_id === $user->id;
-        $action = ['prepared' => 'check', 'checked' => 'verify', 'verified' => 'approve'][$status] ?? null;
-        if ($action === null || $voucher->user_id === $user->id) return false;
-        $roles = ['check' => ['manager', 'event_admin', 'admin'], 'verify' => ['event_admin', 'admin'], 'approve' => ['admin']];
+        if (! isset(self::NEXT_STEP[$status]) || $voucher->user_id === $user->id) return false;
         $actors = collect($payload['financeWorkflow']['events'] ?? [])->pluck('actor_id')->map(fn ($id) => (int) $id)->all();
 
-        return in_array($user->role, $roles[$action], true) && ! in_array((int) $user->id, $actors, true);
+        return ! in_array((int) $user->id, $actors, true) && Approvals::canSign($user, isset($payload['teamId']) ? (int) $payload['teamId'] : null, self::NEXT_STEP[$status][1]);
+    }
+
+    /** The voucher's team (its project), from the id saved with it. */
+    private function team(array $payload): ?array
+    {
+        $team = isset($payload['teamId']) ? Team::find((int) $payload['teamId']) : null;
+
+        return $team ? ['id' => $team->id, 'name' => $team->name] : null;
     }
 
     private function validatedPayload(Request $request): array
     {
-        return $request->validate([
+        $payload = $request->validate([
             'number' => ['required', 'string', 'max:80'],
             'date' => ['nullable', 'date'],
             'advanceNumber' => ['nullable', 'string', 'max:80'],
@@ -170,6 +177,7 @@ class FinanceVoucherController extends Controller
             'remarks' => ['nullable', 'string', 'max:10000'],
             'department' => ['nullable', 'string', 'in:HR and Operations,Activities'],
             'projectName' => ['nullable', 'string', 'max:150'],
+            'teamId' => ['nullable', 'integer', Rule::exists('teams', 'id')->whereNull('archived_at')],
             'fiscalYear' => ['nullable', 'integer', 'between:2000,2200'],
             'lines' => ['required', 'array', 'max:200'],
             'lines.*.id' => ['nullable', 'integer'],
@@ -182,6 +190,10 @@ class FinanceVoucherController extends Controller
             'lines.*.debit' => ['nullable', 'numeric', 'min:0'],
             'lines.*.credit' => ['nullable', 'numeric', 'min:0'],
         ]);
+        // The team is the project: reports group by its name.
+        if (! empty($payload['teamId'])) $payload['projectName'] = Team::find($payload['teamId'])->name;
+
+        return $payload;
     }
 
     private function summary(array $data): array

@@ -22,6 +22,7 @@ use App\Http\Controllers\SessionController;
 use App\Http\Controllers\OvertimeController;
 use App\Http\Controllers\PersonnelProfileController;
 use App\Http\Controllers\ProcurementController;
+use App\Http\Controllers\OrganisationController;
 use App\Http\Controllers\StaffRequestController;
 use App\Http\Controllers\SystemSettingsController;
 use App\Http\Controllers\TimesheetController;
@@ -111,6 +112,7 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function (): void
     // Every staff role: the top-bar notifications and Finance Management in the Personnel Portal.
     Route::middleware('can:use-personnel-portal')->prefix('admin')->group(function (): void {
         Route::get('/notifications', [AdminController::class, 'notifications']);
+        Route::get('/teams', [OrganisationController::class, 'myTeams']);
         Route::get('/finance-vouchers', [FinanceVoucherController::class, 'index']);
         Route::post('/finance-vouchers', [FinanceVoucherController::class, 'store']);
         Route::get('/finance-vouchers/{financeVoucher}', [FinanceVoucherController::class, 'show']);
@@ -176,6 +178,14 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function (): void
             Route::post('/admin-accounts', [AdminController::class, 'createAdminAccount']);
             Route::put('/admin-accounts/{user}', [AdminController::class, 'updateAdminAccount']);
             Route::delete('/admin-accounts/{user}', [AdminController::class, 'deleteAdminAccount']);
+            Route::put('/admin-accounts/{user}/assignment', [OrganisationController::class, 'assign']);
+            Route::get('/organisation', [OrganisationController::class, 'index']);
+            Route::post('/teams', [OrganisationController::class, 'storeTeam']);
+            Route::put('/teams/{team}', [OrganisationController::class, 'updateTeam']);
+            Route::delete('/teams/{team}', [OrganisationController::class, 'destroyTeam']);
+            Route::post('/positions', [OrganisationController::class, 'storePosition']);
+            Route::put('/positions/{position}', [OrganisationController::class, 'updatePosition']);
+            Route::delete('/positions/{position}', [OrganisationController::class, 'destroyPosition']);
         });
     });
 });

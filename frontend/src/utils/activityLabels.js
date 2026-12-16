@@ -10,6 +10,8 @@ export const ACTION_GROUPS = [
   { value: 'finance_voucher.', label: 'Finance vouchers', tone: 'finance' },
   { value: 'finance_budget.', label: 'Finance budgets', tone: 'finance' },
   { value: 'contract.', label: 'Contracts', tone: 'people' },
+  { value: 'team.', label: 'Teams', tone: 'people' },
+  { value: 'position.', label: 'Positions', tone: 'people' },
   { value: 'settings.', label: 'System settings', tone: 'system' },
   { value: 'activity.', label: 'Activity log', tone: 'system' },
 ]
@@ -24,6 +26,13 @@ const ACTIONS = {
   'account.two_factor_enabled': 'Turned on two-step sign-in',
   'account.two_factor_reset': 'Reset two-step sign-in',
   'account.backup_code_used': 'Signed in with a backup code',
+  'account.assignment_changed': 'Changed a position or team authority',
+  'team.created': 'Added a team',
+  'team.updated': 'Changed a team',
+  'team.deleted': 'Deleted a team',
+  'position.created': 'Added a position',
+  'position.updated': 'Changed a position',
+  'position.deleted': 'Deleted a position',
   'account.deleted': 'Deleted an account',
   'account.signed_out_elsewhere': 'Signed out their other devices',
   'registrant.updated': 'Edited a registrant',
@@ -54,7 +63,7 @@ export const actionLabel = (action) => ACTIONS[action] || action
 export const actionTone = (action) => ACTION_GROUPS.find((group) => action.startsWith(group.value))?.tone || 'system'
 
 const FIELDS = {
-  role: 'Role', name: 'Name', phone: 'Phone', email: 'Email', must_change_password: 'Must choose a new password', backup_codes_left: 'Backup codes left',
+  role: 'Role', name: 'Name', phone: 'Phone', email: 'Email', must_change_password: 'Must choose a new password', backup_codes_left: 'Backup codes left', teams: 'Teams and authority', archived_at: 'Archived',
   event: 'Event', day: 'Day', self_check_in: 'Self check-in', gift: 'Gift', given_at: 'Given at',
   status: 'Status', registration_code: 'Registration code', registrations: 'Registrations removed',
   contract_type: 'Contract type', position: 'Position', department: 'Department', start_date: 'Start', end_date: 'End',

@@ -4,6 +4,9 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import AdminLayout from '../../layouts/AdminLayout.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import AdminAccountWizard from '../../components/admin/AdminAccountWizard.vue'
+import AssignDialog from '../../components/admin/AssignDialog.vue'
+import OrganisationPanel from '../../components/admin/OrganisationPanel.vue'
+import { teamLine } from '../../utils/authorities'
 import { downloadPersonnelDocument, getStaffPersonnelProfile } from '../../services/staffRequestService'
 import { saveBlob } from '../../utils/staffRequestForm'
 import { MASTER_ADMIN_WARNING, ROLE_GROUPS, STAFF_ROLES, generatePassword, roleLabel, roleOf } from '../../utils/staffRoles'
@@ -86,6 +89,39 @@ const onCreated = ({ account, password, autoPassword }) => {
 /* ---------- Team list ---------- */
 const query = ref('')
 const roleFilter = ref('all')
+const teamFilter = ref('all')
+
+/* ---------- Teams, positions and who signs what (tabs, and Assign on each account) ---------- */
+const TABS = [{ value: 'accounts', label: 'Accounts', icon: 'users' }, { value: 'teams', label: 'Teams & approvals', icon: 'users-group' }, { value: 'positions', label: 'Positions', icon: 'user-check' }]
+const tab = computed(() => (TABS.some((item) => item.value === route.query.tab) ? route.query.tab : 'accounts'))
+const setTab = (value) => router.replace({ query: { ...route.query, tab: value === 'accounts' ? undefined : value } })
+const organisation = ref(null)
+const orgLoading = ref(false)
+const orgError = ref('')
+const loadOrganisation = async () => {
+  orgLoading.value = true
+  orgError.value = ''
+  try {
+    organisation.value = (await api.get('/admin/organisation')).data.data
+  } catch (e) {
+    orgError.value = e.response?.data?.message || 'We couldn’t load the teams. Check your connection and try again.'
+  } finally {
+    orgLoading.value = false
+  }
+}
+const teamOptions = computed(() => (organisation.value?.teams || []).filter((team) => !team.archived || accounts.value.some((a) => a.teams?.some((own) => own.id === team.id))))
+const assigning = ref(null)
+const openAssign = (accountOrId) => {
+  const account = typeof accountOrId === 'object' ? accountOrId : accounts.value.find((a) => a.id === accountOrId)
+  if (account && organisation.value) assigning.value = account
+}
+const onAssigned = (assignment) => {
+  const name = assigning.value.name
+  replaceAccount({ id: assigning.value.id, ...assignment })
+  assigning.value = null
+  notify('success', `${name}’s position and teams were saved.`)
+  loadOrganisation()
+}
 const roleCount = (value) => accounts.value.filter((a) => a.role === value).length
 const roleOptions = computed(() => STAFF_ROLES.filter((role) => roleCount(role.value)))
 const masterCount = computed(() => roleCount('admin'))
@@ -97,9 +133,10 @@ const visibleAccounts = computed(() => {
   const term = query.value.trim().toLowerCase()
   return accounts.value
     .filter((a) => (roleFilter.value === 'all' || a.role === roleFilter.value) && (!term || `${a.name} ${a.email} ${a.phone || ''}`.toLowerCase().includes(term)))
+    .filter((a) => teamFilter.value === 'all' || (teamFilter.value === 'none' ? !a.teams?.length : a.teams?.some((team) => team.id === Number(teamFilter.value))))
     .sort((a, b) => Number(newIds.has(b.id)) - Number(newIds.has(a.id)) || roleRank(a.role) - roleRank(b.role) || nameOrder.compare(a.name, b.name))
 })
-const clearFilters = () => { query.value = ''; roleFilter.value = 'all' }
+const clearFilters = () => { query.value = ''; roleFilter.value = 'all'; teamFilter.value = 'all' }
 const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || '?'
 const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 const addedOn = (value) => { const d = value ? new Date(value) : null; return d && !Number.isNaN(d.getTime()) ? dateFmt.format(d) : '' }
@@ -116,7 +153,7 @@ const toggle = (id) => (selected.has(id) ? selected.delete(id) : selected.add(id
 /* ---------- Export ---------- */
 const exportList = () => {
   const cell = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
-  const rows = [['Name', 'Email', 'Phone', 'Role', 'Status', 'Added'], ...visibleAccounts.value.map((a) => [a.name, a.email, a.phone || '', roleLabel(a.role), a.must_change_password ? 'Must set a password' : 'Active', addedOn(a.created_at)])]
+  const rows = [['Name', 'Email', 'Phone', 'Role', 'Position', 'Teams and authority', 'Status', 'Added'], ...visibleAccounts.value.map((a) => [a.name, a.email, a.phone || '', roleLabel(a.role), a.position?.name || '', (a.teams || []).map(teamLine).join('; '), a.must_change_password ? 'Must set a password' : 'Active', addedOn(a.created_at)])]
   // The byte-order mark lets Excel read Khmer names correctly.
   saveBlob(new Blob(['﻿' + rows.map((row) => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `admin-accounts-${new Date().toISOString().slice(0, 10)}.csv`)
   notify('success', `Exported ${visibleAccounts.value.length} ${visibleAccounts.value.length === 1 ? 'account' : 'accounts'}.`)
@@ -285,7 +322,7 @@ const confirmDialog = async () => {
   }
 }
 
-onMounted(load)
+onMounted(() => { load(); loadOrganisation() })
 </script>
 
 <template>
@@ -318,7 +355,17 @@ onMounted(load)
           </Transition>
         </div>
 
-        <article class="aa-card" aria-labelledby="aa-title">
+        <nav class="aa-tabs" aria-label="Admin accounts sections">
+          <button v-for="item in TABS" :key="item.value" type="button" class="aa-tab" :class="{ 'is-active': tab === item.value }" :aria-current="tab === item.value ? 'page' : undefined" @click="setTab(item.value)">
+            <AppIcon :name="item.icon" :size="16" />{{ item.label }}
+          </button>
+        </nav>
+
+        <article v-if="tab !== 'accounts'" class="aa-card">
+          <OrganisationPanel :tab="tab" :organisation="organisation" :loading="orgLoading" :error="orgError" @changed="loadOrganisation(); load({ silent: true })" @notify="notify" @assign="openAssign" />
+        </article>
+
+        <article v-else class="aa-card" aria-labelledby="aa-title">
           <div class="aa-toolbar" role="toolbar" aria-label="Account actions">
             <button type="button" class="aa-btn aa-btn--primary" @click="openWizard"><AppIcon name="user-plus" :size="17" />Add an account</button>
             <button type="button" class="aa-btn aa-btn--quiet" :disabled="loading" @click="load()"><AppIcon name="refresh" :size="16" />Refresh</button>
@@ -335,6 +382,15 @@ onMounted(load)
                 <select v-model="roleFilter">
                   <option value="all">All roles ({{ accounts.length }})</option>
                   <option v-for="role in roleOptions" :key="role.value" :value="role.value">{{ role.label }} ({{ roleCount(role.value) }})</option>
+                </select>
+                <AppIcon class="aa-select-chevron" name="chevron-down" :size="16" />
+              </label>
+              <label v-if="teamOptions.length" class="aa-select">
+                <span class="sr-only">Filter by team</span>
+                <select v-model="teamFilter">
+                  <option value="all">All teams</option>
+                  <option v-for="team in teamOptions" :key="team.id" :value="String(team.id)">{{ team.name }}</option>
+                  <option value="none">Not in a team</option>
                 </select>
                 <AppIcon class="aa-select-chevron" name="chevron-down" :size="16" />
               </label>
@@ -370,6 +426,7 @@ onMounted(load)
                 <th class="aa-col-check"><input type="checkbox" :checked="allSelected" :indeterminate="someSelected" :disabled="!selectable.length" aria-label="Select all accounts shown" @change="toggleAll" /></th>
                 <th>Name</th>
                 <th>Role</th>
+                <th>Position · Teams</th>
                 <th>Status</th>
                 <th><span class="sr-only">Actions</span></th>
               </tr>
@@ -391,19 +448,30 @@ onMounted(load)
                     <AppIcon v-if="account.role === 'admin'" name="shield-check" :size="13" />{{ roleLabel(account.role) }}
                   </span>
                 </td>
+                <td class="aa-col-org">
+                  <p class="aa-position" :class="{ 'is-empty': !account.position }">{{ account.position?.name || 'No position' }}</p>
+                  <ul v-if="account.teams?.length" class="aa-team-list">
+                    <li v-for="team in account.teams" :key="team.id" class="aa-team-chip" :class="{ 'is-archived': team.archived }"><strong>{{ team.name }}</strong>{{ team.authorities.map((item) => item[0].toUpperCase() + item.slice(1)).join(', ') }}</li>
+                  </ul>
+                  <p v-else class="aa-position is-empty">Not in a team</p>
+                </td>
                 <td>
                   <span class="aa-status" :class="account.must_change_password ? 'is-pending' : 'is-active'">{{ account.must_change_password ? 'Must set a password' : 'Active' }}</span>
                   <small v-if="account.two_factor && account.two_factor !== 'off'" class="aa-added aa-2fa" :class="{ 'is-on': account.two_factor === 'on' }"><AppIcon name="shield-check" :size="12" />{{ account.two_factor === 'on' ? 'Two-step sign-in on' : 'Sets up two-step sign-in at next sign-in' }}</small>
                   <small v-if="addedOn(account.created_at)" class="aa-added">Added {{ addedOn(account.created_at) }}</small>
                 </td>
                 <td class="aa-col-actions">
-                  <span v-if="account.id === meId" class="aa-self-note">Signed in</span>
+                  <div v-if="account.id === meId" class="aa-actions">
+                    <button type="button" title="Assign" class="aa-btn aa-btn--quiet" :disabled="!organisation" :aria-label="`Assign your position and teams`" @click="openAssign(account)"><AppIcon name="users-group" :size="15" /><span>Assign</span></button>
+                    <span class="aa-self-note">Signed in</span>
+                  </div>
                   <div v-else class="aa-actions">
-                    <button type="button" class="aa-btn aa-btn--quiet" :aria-label="`View ${account.name}’s personnel profile`" @click="openDialog({ type: 'profile', account }, $event.currentTarget)"><AppIcon name="eye" :size="15" /><span>Profile</span></button>
-                    <button type="button" class="aa-btn aa-btn--quiet" :aria-label="`Edit ${account.name}’s account`" @click="openDialog({ type: 'edit', account }, $event.currentTarget)"><AppIcon name="user" :size="15" /><span>Edit</span></button>
-                    <RouterLink :to="{ path: '/admin/activity', query: { person: account.id } }" class="aa-btn aa-btn--quiet" :aria-label="`${account.name}’s activity history`"><AppIcon name="activity" :size="15" /><span>History</span></RouterLink>
-                    <button type="button" class="aa-btn aa-btn--quiet" :aria-label="`Change role for ${account.name}`" @click="openDialog({ type: 'role', account }, $event.currentTarget)"><AppIcon name="pen" :size="15" /><span>Role</span></button>
-                    <button type="button" class="aa-btn aa-btn--quiet aa-btn--danger" :aria-label="`Delete ${account.name}’s account`" @click="openDialog({ type: 'delete', account }, $event.currentTarget)"><AppIcon name="trash" :size="15" /><span>Delete</span></button>
+                    <button type="button" title="Assign" class="aa-btn aa-btn--quiet" :disabled="!organisation" :aria-label="`Assign ${account.name}’s position and teams`" @click="openAssign(account)"><AppIcon name="users-group" :size="15" /><span>Assign</span></button>
+                    <button type="button" title="Profile" class="aa-btn aa-btn--quiet" :aria-label="`View ${account.name}’s personnel profile`" @click="openDialog({ type: 'profile', account }, $event.currentTarget)"><AppIcon name="eye" :size="15" /><span>Profile</span></button>
+                    <button type="button" title="Edit" class="aa-btn aa-btn--quiet" :aria-label="`Edit ${account.name}’s account`" @click="openDialog({ type: 'edit', account }, $event.currentTarget)"><AppIcon name="user" :size="15" /><span>Edit</span></button>
+                    <RouterLink :to="{ path: '/admin/activity', query: { person: account.id } }" title="History" class="aa-btn aa-btn--quiet" :aria-label="`${account.name}’s activity history`"><AppIcon name="activity" :size="15" /><span>History</span></RouterLink>
+                    <button type="button" title="Role" class="aa-btn aa-btn--quiet" :aria-label="`Change role for ${account.name}`" @click="openDialog({ type: 'role', account }, $event.currentTarget)"><AppIcon name="pen" :size="15" /><span>Role</span></button>
+                    <button type="button" title="Delete" class="aa-btn aa-btn--quiet aa-btn--danger" :aria-label="`Delete ${account.name}’s account`" @click="openDialog({ type: 'delete', account }, $event.currentTarget)"><AppIcon name="trash" :size="15" /><span>Delete</span></button>
                   </div>
                 </td>
               </tr>
@@ -566,6 +634,7 @@ onMounted(load)
           </template>
         </form>
       </dialog>
+      <AssignDialog v-if="assigning && organisation" :account="assigning" :organisation="organisation" @close="assigning = null" @saved="onAssigned" />
     </section>
   </AdminLayout>
 </template>
@@ -655,6 +724,25 @@ onMounted(load)
 .aa-status.is-active { color: var(--aa-green); }
 .aa-status.is-pending { color: var(--aa-amber); }
 .aa-added { display: block; margin-top: 3px; color: var(--aa-muted); font-size: .74rem; }
+/* Tabs and the Position · Teams column */
+.aa-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.aa-tab { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 16px; border: 1px solid var(--aa-line); border-radius: 999px; background: #fff; color: var(--aa-text); font-size: .9rem; font-weight: 700; }
+.aa-tab:hover { border-color: #b9c8d6; }
+.aa-tab.is-active { border-color: var(--aa-green); background: var(--aa-green); color: #fff; }
+.aa-tab:focus-visible { outline: 3px solid rgba(11, 127, 98, .35); outline-offset: 2px; }
+.aa-col-org { min-width: 180px; }
+/* Laptop widths: the row actions become icons (each has a tooltip and a spoken label) so names stay on one line. */
+@media (max-width: 1500px) {
+  .aa-actions .aa-btn > span { display: none; }
+  .aa-actions .aa-btn { padding-inline: 9px; }
+  .aa-actions .aa-btn svg { flex: none; }
+}
+.aa-position { margin: 0 0 4px; color: var(--aa-ink); font-size: .84rem; font-weight: 600; }
+.aa-position.is-empty { color: var(--aa-muted); font-weight: 400; font-style: italic; }
+.aa-team-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.aa-team-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--aa-green-soft); color: var(--aa-green-dark); font-size: .72rem; }
+.aa-team-chip strong { font-weight: 800; }
+.aa-team-chip.is-archived { background: #f0f4f7; color: var(--aa-muted); }
 .aa-2fa { display: flex; align-items: center; gap: 4px; }
 .aa-2fa.is-on { color: var(--aa-green-dark); }
 .aa-check-note { display: block; margin-top: 2px; color: var(--aa-muted); font-size: .8rem; }

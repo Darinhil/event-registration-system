@@ -12,6 +12,9 @@ const signIn = async (page, email) => {
   await page.locator('#login-password').fill(PASSWORD)
   await page.locator('#login-password').press('Enter')
   await page.waitForURL((url) => !url.pathname.startsWith('/login'))
+  // The test server answers one request at a time: let the landing page finish its requests, or the next
+  // page's requests wait behind them and can pass the app's 15-second limit on a slow machine.
+  await page.waitForLoadState('networkidle')
 }
 
 test('a Master Admin sees every account, sorted by role, with the role guide', async ({ page }) => {
@@ -26,6 +29,7 @@ test('a Master Admin sees every account, sorted by role, with the role guide', a
 
 test('forgot password: the email carries over, a code is asked for, and a wrong one is refused @phone', async ({ page }) => {
   await page.goto('/login')
+  await page.waitForLoadState('networkidle') // see signIn
   await page.locator('#login-identifier').fill('attendee@example.com')
   await page.getByRole('button', { name: 'Forgot password?' }).click()
   await expect(page.locator('#fp-email')).toHaveValue('attendee@example.com')
@@ -76,6 +80,60 @@ test('two-step sign-in: a Master Admin with the app on needs the current code', 
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page).toHaveURL(/\/admin/)
   await expect(page.locator('#admin-sidebar')).toContainText('All Events')
+})
+
+test('a Master Admin assigns a position and team authority, and the team chain shows it', async ({ page }) => {
+  await signIn(page, 'master.admin@example.com')
+  await page.goto('/admin/admin-accounts')
+  const row = page.locator('.aa-table tbody tr', { hasText: 'Officer Level 1 Example' })
+  await expect(row.locator('.aa-col-org')).toContainText('Not in a team')
+  await row.getByRole('button', { name: /Assign Officer Level 1/ }).click()
+
+  const dialog = page.locator('dialog.as[open]')
+  await dialog.locator('#as-position').selectOption({ label: 'Officer' })
+  await dialog.getByRole('button', { name: 'Add a team' }).click()
+  await dialog.locator('.as-row select').selectOption({ label: 'CREFA' })
+  await dialog.locator('.as-check', { hasText: 'Verifier' }).click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(row.locator('.aa-col-org')).toContainText('Officer')
+  await expect(row.locator('.aa-team-chip')).toHaveText('CREFAVerifier')
+
+  await page.getByRole('button', { name: 'Teams & approvals' }).click()
+  const crefa = page.locator('.og-team', { has: page.locator('h3', { hasText: /^CREFA$/ }) })
+  await expect(crefa.locator('.og-chain li').nth(3)).toContainText('Officer Level 1 Example')
+  await expect(crefa.locator('.og-chain li.is-empty')).toHaveCount(4)
+})
+
+test('a budget goes to its team’s Checker, not to the person who sent it', async ({ page, request }) => {
+  // A Master Admin puts Officer 3 in AWR as Maker and Officer 2 as Checker.
+  const master = await (await request.post(`${API_URL}/auth/login`, { data: { identifier: 'master.admin@example.com', password: PASSWORD }, headers: { Accept: 'application/json' } })).json()
+  const headers = { Authorization: `Bearer ${master.token}`, Accept: 'application/json' }
+  const accounts = (await (await request.get(`${API_URL}/admin/admin-accounts`, { headers })).json()).data
+  const teams = (await (await request.get(`${API_URL}/admin/organisation`, { headers })).json()).data.teams
+  const awr = teams.find((team) => team.name === 'AWR').id
+  for (const [email, authority] of [['officer3@example.com', 'maker'], ['officer2@example.com', 'checker']]) {
+    const id = accounts.find((account) => account.email === email).id
+    expect((await request.put(`${API_URL}/admin/admin-accounts/${id}/assignment`, { data: { position_id: null, teams: [{ team_id: awr, authorities: [authority] }] }, headers })).status()).toBe(200)
+  }
+
+  await signIn(page, 'officer3@example.com')
+  await page.goto('/admin/personnel-profile?section=finance-management')
+  await page.locator('.finance-budget-fields select').nth(1).selectOption({ label: 'AWR' })
+  await page.locator('.finance-budget-line input').first().fill('Workshop venue')
+  await page.locator('.finance-budget-line input[type="number"]').first().fill('300')
+  await page.getByRole('button', { name: /Submit for checking/ }).click()
+  await expect(page.locator('.finance-feedback')).toContainText('Waiting for a Checker in AWR')
+  await expect(page.getByRole('button', { name: /Mark checked/ })).toHaveCount(0)
+
+  await page.evaluate(() => localStorage.clear())
+  await signIn(page, 'officer2@example.com')
+  await page.goto('/admin/personnel-profile?section=finance-management')
+  const record = page.locator('.finance-budget-record', { hasText: 'AWR' })
+  await expect(record).toContainText('Your turn to sign')
+  await record.click()
+  await page.getByRole('button', { name: /Mark checked/ }).click()
+  await expect(page.locator('.finance-feedback')).toContainText('Budget checked')
 })
 
 test('a Manager only reaches the Personnel Portal', async ({ page }) => {

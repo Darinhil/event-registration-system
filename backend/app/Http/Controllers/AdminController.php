@@ -532,7 +532,7 @@ class AdminController extends Controller
 
     public function adminAccounts(): JsonResponse
     {
-        return response()->json(['data' => User::whereIn('role', User::STAFF_ROLES)->latest()->get()->map(fn (User $user) => $this->presentAccount($user))]);
+        return response()->json(['data' => User::whereIn('role', User::STAFF_ROLES)->with(['position', 'teamAuthorities.team'])->latest()->get()->map(fn (User $user) => $this->presentAccount($user))]);
     }
 
     public function createAdminAccount(\Illuminate\Http\Request $request): JsonResponse
@@ -596,7 +596,7 @@ class AdminController extends Controller
     /** What the Admin Accounts page needs: no personnel or personal records. */
     private function presentAccount(User $user): array
     {
-        return [...$user->only(['id', 'name', 'email', 'phone', 'role', 'must_change_password', 'created_at']), 'two_factor' => $this->twoFactorStatus($user)];
+        return [...$user->only(['id', 'name', 'email', 'phone', 'role', 'must_change_password', 'created_at']), 'two_factor' => $this->twoFactorStatus($user), ...OrganisationController::assignment($user)];
     }
 
     /** 'on', 'required' (must set it up at next sign-in) or 'off'. */

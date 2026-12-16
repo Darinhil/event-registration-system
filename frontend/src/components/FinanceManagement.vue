@@ -2,6 +2,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import organizationLogo from '../assets/LLEE_Cambodia_Inverse_L.png'
 import AppIcon from './AppIcon.vue'
+import api from '../services/api'
+import { useAuthStore } from '../stores/auth'
 import { createFinanceBudget, createFinanceVoucher, getFinanceBudgets, getFinanceReport, getFinanceVoucher, getFinanceVouchers, transitionFinanceBudget, transitionFinanceVoucher, updateFinanceBudget, updateFinanceVoucher } from '../services/financeVoucherService'
 
 const today = new Date()
@@ -19,7 +21,8 @@ const voucher = reactive({
   chequeNumber: '',
   remarks: '',
   department: 'HR and Operations',
-  projectName: 'Project A',
+  projectName: '',
+  teamId: '',
   fiscalYear: today.getFullYear(),
   workflowStatus: 'draft',
 })
@@ -27,9 +30,9 @@ const voucherTypes = ['Cash Advance', 'Liquidation', 'Reimbursement', 'Third Par
 const paymentModes = ['Cash', 'Non-Cash', 'Bank Transfer', 'Bank Cheque']
 const approvalRoles = [
   { key: 'prepared', label: 'PREPARED', badge: 'Prepare', role: 'Voucher owner' },
-  { key: 'checked', label: 'CHECKED', badge: 'Check', role: 'Manager, Event Admin or Master Admin' },
-  { key: 'verified', label: 'VERIFIED', badge: 'Verify', role: 'Event Admin or Admin' },
-  { key: 'approved', label: 'APPROVED', badge: 'Approve', role: 'Master Admin' },
+  { key: 'checked', label: 'CHECKED', badge: 'Check', role: 'A Checker in the team' },
+  { key: 'verified', label: 'VERIFIED', badge: 'Verify', role: 'A Verifier in the team' },
+  { key: 'approved', label: 'APPROVED', badge: 'Approve', role: 'An Approver in the team' },
 ]
 const savedVouchers = ref([])
 const reportData = ref([])
@@ -51,7 +54,28 @@ const financeViews = [
   { id: 'vouchers', label: 'Finance Vouchers' },
 ]
 const departments = ['HR and Operations', 'Activities']
-const projectOptions = Array.from({ length: 14 }, (_, index) => `Project ${String.fromCharCode(65 + index)}`)
+// Teams are the projects (Admin Accounts → Teams & approvals). People send vouchers and budgets for the
+// teams they are a Maker in; a document's own team is always listed so it can be read.
+const auth = useAuthStore()
+const teams = ref([])
+const teamsLoaded = ref(false)
+const isMasterAdmin = computed(() => auth.user?.role === 'admin')
+const makerTeams = computed(() => teams.value.filter((team) => isMasterAdmin.value || team.my_authorities.includes('maker')))
+const teamChoices = (teamId) => {
+  const own = makerTeams.value
+  const current = teams.value.find((team) => team.id === Number(teamId))
+  return current && !own.includes(current) ? [current, ...own] : own
+}
+const teamName = (teamId) => teams.value.find((team) => team.id === Number(teamId))?.name || ''
+const refreshTeams = async () => {
+  try {
+    teams.value = (await api.get('/admin/teams')).data.data || []
+  } catch {
+    teams.value = []
+  } finally {
+    teamsLoaded.value = true
+  }
+}
 const budgetStages = ['draft', 'submitted', 'checked', 'reviewed', 'approved']
 const budgetStageLabels = { draft: 'Draft', submitted: 'Submitted', checked: 'Checked', reviewed: 'Reviewed', approved: 'Approved', returned: 'Returned' }
 const budgets = ref([])
@@ -62,14 +86,14 @@ const selectedBudgetId = ref('')
 const budgetForm = reactive({
   budgetNumber: `PB-${dateStamp}-${String(Date.now()).slice(-3)}`,
   department: 'HR and Operations',
-  projectName: 'Project A',
+  teamId: '',
   fiscalYear: today.getFullYear(),
   currency: 'USD',
   purpose: '',
 })
 const budgetLines = reactive([{ description: '', budgetCode: '', amount: '' }])
 const budgetTotal = computed(() => budgetLines.reduce((sum, line) => sum + numericValue(line.amount), 0))
-const budgetCanEdit = computed(() => !currentBudgetId.value || ['draft', 'returned'].includes(selectedBudget.value?.workflow_status))
+const budgetCanEdit = computed(() => !currentBudgetId.value || (selectedBudget.value?.is_owner !== false && ['draft', 'returned'].includes(selectedBudget.value?.workflow_status)))
 const selectedBudget = computed(() => budgets.value.find((budget) => String(budget.id) === String(currentBudgetId.value)))
 const reportYears = computed(() => [...new Set(reportData.value.map((row) => Number(row.fiscal_year)))].sort((a, b) => b - a))
 const reportProjects = computed(() => [...new Set(reportData.value.filter((row) => reportDepartment.value === 'all' || row.department === reportDepartment.value).filter((row) => reportYear.value === 'all' || Number(row.fiscal_year) === Number(reportYear.value)).map((row) => row.project_name))].sort((a, b) => a.localeCompare(b)))
@@ -170,7 +194,7 @@ const startNewBudget = () => {
   selectedBudgetId.value = ''
   Object.assign(budgetForm, {
     budgetNumber: `PB-${dateStamp}-${String(Date.now()).slice(-3)}`,
-    department: 'HR and Operations', projectName: 'Project A', fiscalYear: today.getFullYear(), currency: 'USD', purpose: '',
+    department: 'HR and Operations', teamId: makerTeams.value.length === 1 ? makerTeams.value[0].id : '', fiscalYear: today.getFullYear(), currency: 'USD', purpose: '',
   })
   budgetLines.splice(0, budgetLines.length, createBudgetLine())
   budgetMessage.value = ''
@@ -184,7 +208,7 @@ const loadBudget = (id) => {
   Object.assign(budgetForm, {
     budgetNumber: payload.budgetNumber || record.budget_number,
     department: payload.department || record.department,
-    projectName: payload.projectName || record.project_name,
+    teamId: record.team_id || payload.teamId || '',
     fiscalYear: payload.fiscalYear || record.fiscal_year || today.getFullYear(),
     currency: payload.currency || 'USD',
     purpose: payload.purpose || '',
@@ -200,8 +224,13 @@ const saveBudget = async (action = 'save') => {
   }
   savingBudget.value = true
   budgetMessage.value = ''
+  if (action === 'submit' && !budgetForm.teamId) {
+    budgetMessage.value = 'Choose the team (project) this budget is for.'
+    return
+  }
   const payload = {
     ...budgetForm,
+    teamId: budgetForm.teamId || null,
     lines: budgetLines.map(({ description, budgetCode, amount }) => ({ description, budgetCode, amount })),
     action,
   }
@@ -212,7 +241,7 @@ const saveBudget = async (action = 'save') => {
     const record = response.data.data
     currentBudgetId.value = record.id
     selectedBudgetId.value = String(record.id)
-    budgetMessage.value = action === 'submit' ? 'Budget submitted for checking.' : 'Budget saved.'
+    budgetMessage.value = action === 'submit' ? `Budget sent. Waiting for ${record.waiting_for}.` : 'Budget saved.'
     await refreshBudgets(true)
   } catch (error) {
     budgetMessage.value = error.response?.data?.message || 'Could not save this budget. Check the required fields and try again.'
@@ -263,11 +292,10 @@ const loadVoucher = async (id) => {
     const { data } = await getFinanceVoucher(id)
     const record = data.data
     const payload = record.payload
-    for (const key of ['number', 'date', 'advanceNumber', 'name', 'position', 'purpose', 'signatureDate', 'voucherType', 'paymentMode', 'chequeNumber', 'remarks', 'department', 'projectName', 'fiscalYear', 'workflowStatus']) {
+    for (const key of ['number', 'date', 'advanceNumber', 'name', 'position', 'purpose', 'signatureDate', 'voucherType', 'paymentMode', 'chequeNumber', 'remarks', 'department', 'projectName', 'teamId', 'fiscalYear', 'workflowStatus']) {
       voucher[key] = payload[key] ?? ''
     }
     if (!voucher.department) voucher.department = 'HR and Operations'
-    if (!voucher.projectName) voucher.projectName = 'Project A'
     if (!voucher.fiscalYear) voucher.fiscalYear = today.getFullYear()
     if (!voucher.workflowStatus) voucher.workflowStatus = 'draft'
     currentVoucherId.value = record.id
@@ -288,7 +316,7 @@ const startNewVoucher = () => {
     number: `GV-${dateStamp}-${String(Date.now()).slice(-3)}`,
     date: `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`,
     advanceNumber: '', name: '', position: '', purpose: '', signatureDate: '', voucherType: '', paymentMode: '', chequeNumber: '', remarks: '',
-    department: 'HR and Operations', projectName: 'Project A', fiscalYear: today.getFullYear(), workflowStatus: 'draft',
+    department: 'HR and Operations', projectName: '', teamId: makerTeams.value.length === 1 ? makerTeams.value[0].id : '', fiscalYear: today.getFullYear(), workflowStatus: 'draft',
   })
   lines.splice(0, lines.length, ...Array.from({ length: 5 }, createLine))
   voucherMessage.value = ''
@@ -300,12 +328,13 @@ const currentVoucherAction = computed(() => ({ draft: 'prepare', prepared: 'chec
 const currentVoucherCanEdit = computed(() => !currentVoucherId.value || currentVoucherRecord.value?.can_edit === true)
 const currentVoucherCanAct = computed(() => voucher.workflowStatus === 'draft' ? currentVoucherCanEdit.value : currentVoucherRecord.value?.can_act === true)
 const voucherActionLabels = { prepare: 'Prepare voucher', check: 'Mark checked', verify: 'Mark verified', approve: 'Approve voucher' }
-const workflowWaitingFor = computed(() => ({ draft: 'you to prepare', prepared: 'a Manager, Event Admin or Master Admin to check', checked: 'an Event Admin or Master Admin to verify', verified: 'a Master Admin to approve', approved: 'completed' }[voucher.workflowStatus] || 'review'))
+const workflowWaitingFor = computed(() => currentVoucherRecord.value?.waiting_for || ({ draft: 'you to prepare', approved: 'completed' }[voucher.workflowStatus]) || ({ draft: 'you to prepare', prepared: 'a Manager, Event Admin or Master Admin to check', checked: 'an Event Admin or Master Admin to verify', verified: 'a Master Admin to approve', approved: 'completed' }[voucher.workflowStatus] || 'review'))
 const workflowEventFor = (status) => voucherWorkflowEvents.value.find((event) => event.status === status)
 const workflowDate = (value) => value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Pending'
 const advanceVoucher = async () => {
   const action = currentVoucherAction.value
   if (!action || !currentVoucherCanAct.value || savingVoucher.value) return
+  if (action === 'prepare' && !voucher.teamId) { voucherMessage.value = 'Choose the team (project) this voucher is for.'; return }
   if (!currentVoucherId.value && !(await saveVoucher())) return
   savingVoucher.value = true
   voucherMessage.value = ''
@@ -323,7 +352,7 @@ const advanceVoucher = async () => {
     savingVoucher.value = false
   }
 }
-onMounted(() => { refreshSavedVouchers(); refreshBudgets(); refreshFinanceReport() })
+onMounted(() => { refreshTeams(); refreshSavedVouchers(); refreshBudgets(); refreshFinanceReport() })
 </script>
 
 <template>
@@ -340,11 +369,11 @@ onMounted(() => { refreshSavedVouchers(); refreshBudgets(); refreshFinanceReport
         <aside class="finance-budget-list finance-card">
           <div class="finance-card-heading"><div><h2>Project budgets</h2><p>Drafts and items in the approval process</p></div><button type="button" class="finance-new-button" @click="startNewBudget">New budget</button></div>
           <label class="finance-budget-open">Open a saved budget
-            <select v-model="selectedBudgetId" @change="loadBudget(selectedBudgetId)"><option value="">Select a budget</option><option v-for="budget in budgets" :key="budget.id" :value="String(budget.id)">{{ budget.budget_number }} · {{ budget.project_name }}</option></select>
+            <select v-model="selectedBudgetId" @change="loadBudget(selectedBudgetId)"><option value="">Select a budget</option><option v-for="budget in budgets" :key="budget.id" :value="String(budget.id)">{{ budget.budget_number }} · {{ budget.project_name }}{{ budget.is_owner === false ? ` · ${budget.owner_name}` : '' }}</option></select>
           </label>
           <div v-if="budgets.length" class="finance-budget-records">
             <button v-for="budget in budgets" :key="budget.id" type="button" class="finance-budget-record" :class="{ 'is-selected': String(currentBudgetId) === String(budget.id) }" @click="loadBudget(budget.id)">
-              <span><strong>{{ budget.project_name }}</strong><small>{{ budget.department }} · {{ budget.budget_number }}</small></span><span class="finance-status" :class="`status-${budget.workflow_status}`">{{ budgetStageLabels[budget.workflow_status] || budget.workflow_status }}</span>
+              <span><strong>{{ budget.project_name }}</strong><small>{{ budget.department }} · {{ budget.budget_number }}<template v-if="budget.is_owner === false"> · from {{ budget.owner_name }}</template></small><small v-if="budget.can_act" class="finance-your-turn">Your turn to sign</small></span><span class="finance-status" :class="`status-${budget.workflow_status}`">{{ budgetStageLabels[budget.workflow_status] || budget.workflow_status }}</span>
             </button>
           </div>
           <p v-else class="finance-empty">No budgets saved yet. Start a project budget to begin.</p>
@@ -355,7 +384,7 @@ onMounted(() => { refreshSavedVouchers(); refreshBudgets(); refreshFinanceReport
           <div class="finance-budget-fields">
             <label>Budget number<input v-model.trim="budgetForm.budgetNumber" required :disabled="!budgetCanEdit" /></label>
             <label>Department / structure<select v-model="budgetForm.department" :disabled="!budgetCanEdit"><option v-for="department in departments" :key="department">{{ department }}</option></select></label>
-            <label>Project<select v-model="budgetForm.projectName" :disabled="!budgetCanEdit"><option v-for="project in projectOptions" :key="project">{{ project }}</option></select></label>
+            <label>Team (project)<select v-model="budgetForm.teamId" :disabled="!budgetCanEdit"><option value="" disabled>Choose a team</option><option v-for="team in teamChoices(budgetForm.teamId)" :key="team.id" :value="team.id">{{ team.name }}</option></select></label>
             <label>Fiscal year<input v-model.number="budgetForm.fiscalYear" type="number" min="2000" max="2200" :disabled="!budgetCanEdit" /></label>
             <label class="is-wide">Purpose / notes<textarea v-model.trim="budgetForm.purpose" rows="2" placeholder="What will this budget support?" :disabled="!budgetCanEdit"></textarea></label>
           </div>
@@ -373,12 +402,14 @@ onMounted(() => { refreshSavedVouchers(); refreshBudgets(); refreshFinanceReport
           <div v-if="currentBudgetId" class="finance-budget-workflow" aria-label="Budget approval progress">
             <div v-for="(stage, index) in budgetStages.slice(1)" :key="stage" :class="{ 'is-complete': budgetStages.indexOf(selectedBudget?.workflow_status) >= index + 1 }"><i>{{ index + 1 }}</i><span>{{ budgetStageLabels[stage] }}</span></div>
           </div>
+          <p v-if="teamsLoaded && budgetCanEdit && !makerTeams.length" class="finance-feedback finance-feedback--warn" role="status">You’re not a Maker in any team yet, so you can save drafts but not send them for approval. Ask a Master Admin to assign you (Admin Accounts → Assign).</p>
+          <p v-if="selectedBudget && selectedBudget.waiting_for && !budgetCanEdit" class="finance-waiting">Waiting for {{ selectedBudget.waiting_for }}<template v-if="selectedBudget.is_owner === false"> · sent by {{ selectedBudget.owner_name }}</template></p>
           <p v-if="budgetMessage" class="finance-feedback" role="status">{{ budgetMessage }}</p>
           <footer class="finance-budget-actions">
             <template v-if="budgetCanEdit"><button type="submit" class="finance-action-secondary" :disabled="savingBudget">{{ savingBudget ? 'Saving…' : 'Save draft' }}</button><button type="button" class="finance-action-primary" :disabled="savingBudget" @click="saveBudget('submit')">Submit for checking <span>→</span></button></template>
-            <template v-else-if="selectedBudget?.workflow_status === 'submitted'"><button type="button" class="finance-action-secondary" @click="advanceBudget('return')">Return for changes</button><button type="button" class="finance-action-primary" @click="advanceBudget('check')">Mark checked <span>→</span></button></template>
-            <template v-else-if="selectedBudget?.workflow_status === 'checked'"><button type="button" class="finance-action-secondary" @click="advanceBudget('return')">Return for changes</button><button type="button" class="finance-action-primary" @click="advanceBudget('review')">Complete review <span>→</span></button></template>
-            <template v-else-if="selectedBudget?.workflow_status === 'reviewed'"><button type="button" class="finance-action-secondary" @click="advanceBudget('return')">Return for changes</button><button type="button" class="finance-action-primary" @click="advanceBudget('approve')">Approve budget <span>→</span></button></template>
+            <template v-else-if="selectedBudget?.workflow_status === 'submitted' && selectedBudget?.can_act"><button type="button" class="finance-action-secondary" @click="advanceBudget('return')">Return for changes</button><button type="button" class="finance-action-primary" @click="advanceBudget('check')">Mark checked <span>→</span></button></template>
+            <template v-else-if="selectedBudget?.workflow_status === 'checked' && selectedBudget?.can_act"><button type="button" class="finance-action-secondary" @click="advanceBudget('return')">Return for changes</button><button type="button" class="finance-action-primary" @click="advanceBudget('review')">Complete review <span>→</span></button></template>
+            <template v-else-if="selectedBudget?.workflow_status === 'reviewed' && selectedBudget?.can_act"><button type="button" class="finance-action-secondary" @click="advanceBudget('return')">Return for changes</button><button type="button" class="finance-action-primary" @click="advanceBudget('approve')">Approve budget <span>→</span></button></template>
             <span v-else-if="selectedBudget?.workflow_status === 'approved'" class="finance-approved-note">Budget approved</span>
           </footer>
         </form>
@@ -455,7 +486,7 @@ onMounted(() => { refreshSavedVouchers(); refreshBudgets(); refreshFinanceReport
 
       <section class="voucher-project-fields" aria-label="Project budget assignment">
         <label>Structure<select v-model="voucher.department"><option v-for="department in departments" :key="department">{{ department }}</option></select></label>
-        <label>Project<select v-model="voucher.projectName"><option v-for="project in projectOptions" :key="project">{{ project }}</option></select></label>
+        <label>Team (project)<select v-model="voucher.teamId" :disabled="!currentVoucherCanEdit" @change="voucher.projectName = teamName(voucher.teamId)"><option value="" disabled>{{ voucher.projectName && !voucher.teamId ? voucher.projectName : 'Choose a team' }}</option><option v-for="team in teamChoices(voucher.teamId)" :key="team.id" :value="team.id">{{ team.name }}</option></select></label>
         <label>Fiscal year<input v-model.number="voucher.fiscalYear" type="number" min="2000" max="2200" /></label>
       </section>
 
@@ -538,7 +569,7 @@ onMounted(() => { refreshSavedVouchers(); refreshBudgets(); refreshFinanceReport
       </fieldset>
 
       <section class="voucher-workflow-strip" aria-label="Voucher workflow">
-        <div><strong>Approval workflow</strong><span>Prepare → Check → Verify → Approve</span></div>
+        <div><strong>Approval workflow</strong><span>Maker → Checker → Verifier → Approver<template v-if="teamName(voucher.teamId)"> in {{ teamName(voucher.teamId) }}</template></span></div>
         <ol><li v-for="(stage, index) in voucherStages.slice(1)" :key="stage" :class="{ 'is-complete': voucherStages.indexOf(voucher.workflowStatus) >= index + 1 }"><i>{{ index + 1 }}</i>{{ voucherStageLabels[stage] }}<small v-if="workflowEventFor(stage)">{{ workflowEventFor(stage).actor_name }}</small></li></ol>
         <button v-if="currentVoucherAction && currentVoucherCanAct" type="button" class="finance-action-primary" :disabled="savingVoucher" @click="advanceVoucher">{{ voucherActionLabels[currentVoucherAction] }} <span>→</span></button>
         <span v-else class="finance-approved-note">{{ voucher.workflowStatus === 'approved' ? 'Voucher approved' : `Waiting for ${workflowWaitingFor}` }}</span>
@@ -699,6 +730,9 @@ onMounted(() => { refreshSavedVouchers(); refreshBudgets(); refreshFinanceReport
 .finance-budget-workflow .is-complete{color:#147568}.finance-budget-workflow .is-complete i{border-color:#147568;background:#eaf7f2;color:#147568}
 .finance-budget-actions{display:flex;justify-content:flex-end;gap:9px;margin:18px 0 0;padding-top:14px;border-top:1px solid #edf1f5}
 .finance-feedback{margin:12px 0 0;color:#147568;font-size:13px}
+.finance-feedback--warn{padding:10px 12px;border:1px solid #f3d9a6;border-radius:10px;background:#fff8eb;color:#6b4a10}
+.finance-waiting{margin:12px 0 0;color:#5f7286;font-size:13px;font-weight:600}
+.finance-your-turn{display:inline-block;margin-top:3px;padding:1px 8px;border-radius:999px;background:#fff4e0;color:#8a4b00;font-size:11px;font-weight:700}
 .finance-approved-note{align-self:center;color:#14734f;font-size:14px;font-weight:700}
 .finance-report-card{padding:24px}
 .finance-report-refresh{flex:none;padding:9px 12px;border:1px solid #cbd9e5;border-radius:8px;background:#fff;color:#294963;font:600 12px Arial, sans-serif;cursor:pointer}

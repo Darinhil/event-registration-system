@@ -71,7 +71,7 @@ class AdminAccountsTest extends TestCase
 
         $response = $this->getJson('/api/admin/admin-accounts')->assertOk();
         $this->assertStringNotContainsString('SECRET', $response->getContent());
-        $this->assertEqualsCanonicalizing(['id', 'name', 'email', 'phone', 'role', 'must_change_password', 'created_at', 'two_factor'], array_keys($response->json('data.0')));
+        $this->assertEqualsCanonicalizing(['id', 'name', 'email', 'phone', 'role', 'must_change_password', 'created_at', 'two_factor', 'position', 'teams'], array_keys($response->json('data.0')));
     }
 
     public function test_emails_are_one_account_however_they_are_typed(): void

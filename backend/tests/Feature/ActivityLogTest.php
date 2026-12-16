@@ -99,8 +99,10 @@ class ActivityLogTest extends TestCase
     public function test_finance_contract_settings_and_event_actions_are_logged(): void
     {
         $owner = User::factory()->create(['role' => 'officer_1', 'name' => 'Officer One']);
+        $team = \App\Models\Team::where('name', 'CREFA')->firstOrFail();
+        $team->authorities()->create(['user_id' => $owner->id, 'authority' => 'maker']);
         Sanctum::actingAs($owner);
-        $voucherId = $this->postJson('/api/admin/finance-vouchers', ['number' => 'GV-LOG-001', 'date' => '2026-11-16', 'name' => 'Officer One', 'purpose' => 'Paper', 'lines' => [['description' => 'Paper', 'amount' => 25]]])->assertCreated()->json('data.id');
+        $voucherId = $this->postJson('/api/admin/finance-vouchers', ['teamId' => $team->id, 'number' => 'GV-LOG-001', 'date' => '2026-11-16', 'name' => 'Officer One', 'purpose' => 'Paper', 'lines' => [['description' => 'Paper', 'amount' => 25]]])->assertCreated()->json('data.id');
         $this->patchJson("/api/admin/finance-vouchers/{$voucherId}/workflow", ['action' => 'prepare'])->assertOk();
         $this->assertSame(['GV-LOG-001', 'prepared'], [$this->last('finance_voucher.prepare')->subject_label, $this->last('finance_voucher.prepare')->details['status']]);
 

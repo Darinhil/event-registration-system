@@ -24,6 +24,23 @@ class User extends Authenticatable
     public function requiresTwoFactor(): bool { return in_array($this->role, config('auth.two_factor_roles'), true); }
     public function hasTwoFactor(): bool { return $this->two_factor_confirmed_at !== null && $this->two_factor_secret !== null; }
 
+    /** Their job title from the organisation's list. */
+    public function position(): \Illuminate\Database\Eloquent\Relations\BelongsTo { return $this->belongsTo(Position::class); }
+
+    /** What they may sign in each team's approvals (Maker in Operation, Verifier in CREFA…). */
+    public function teamAuthorities(): \Illuminate\Database\Eloquent\Relations\HasMany { return $this->hasMany(TeamAuthority::class); }
+
+    /** Their teams with the steps they may sign in each, as [{id, name, authorities}]. */
+    public function teamsWithAuthorities(): array
+    {
+        $rows = $this->relationLoaded('teamAuthorities') ? $this->teamAuthorities->loadMissing('team') : $this->teamAuthorities()->with('team:id,name,archived_at')->get();
+
+        return $rows->groupBy('team_id')
+            ->map(fn ($rows) => ['id' => $rows->first()->team->id, 'name' => $rows->first()->team->name, 'archived' => $rows->first()->team->archived_at !== null,
+                'authorities' => array_values(array_intersect(Team::AUTHORITIES, $rows->pluck('authority')->all()))])
+            ->sortBy('name')->values()->all();
+    }
+
     public function isMasterAdmin(): bool { return $this->role === 'admin'; }
 
     /** The phone number in one form, so signing in with "012345678" finds the account made with "012 345 678". */
