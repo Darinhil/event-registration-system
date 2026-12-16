@@ -50,6 +50,8 @@ npm run test:visual     # screenshots of 21 pages, desktop and phone, compared w
 npm run build           # must succeed before deploying
 ```
 
+To try everything by hand on your own copy, `php artisan db:seed --class=TestEventSeeder` (in `backend`) adds "Test Event: Everything Day" happening today, with a gift desk, questions after check-in and 12 guests (`test.guest01@example.com` … `test.guest12@example.com`, password `Example-Pass-123`, codes `TEST-01` … `TEST-12`), plus two finished events with the same guests for the no-show tab. Run it again on another day to move the event to that day.
+
 The browser tests use a throwaway database (`backend/database/e2e.sqlite`, rebuilt from `E2eSeeder` on every run) and the installed Chrome, so they never touch your own data. For style changes, take the baseline first with `npx playwright test --project=visual --project=visual-phone --update-snapshots`, then run `npm run test:visual` after each change to see every page that moved. Baselines show today's dates, so they are not committed and not run on GitHub. GitHub runs the other checks on every push and pull request (`.github/workflows/ci.yml`), with the backend tests on both SQLite and MySQL.
 
 ## Deploy
