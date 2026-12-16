@@ -34,6 +34,10 @@ const alreadyIn = computed(() => Boolean(registration.value?.checked_in_at) && !
 const dayNote = computed(() => registration.value?.is_multi_day && registration.value?.check_in_day ? ` for Day ${registration.value.check_in_day.day_number}` : '')
 const justCheckedIn = computed(() => Boolean(store.result))
 const checkedInAt = computed(() => store.result?.check_in?.checked_in_at || registration.value?.checked_in_at)
+// Questions the event asks once someone is checked in (answered on their pass).
+const questionCount = computed(() => registration.value?.after_check_in?.questions?.length || 0)
+const questionsAnswered = computed(() => Boolean(registration.value?.after_check_in_answered_at))
+const passLink = computed(() => ({ path: '/registration/success', query: { id: registration.value?.id } }))
 const fmtDay = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'Date to be confirmed')
 const fmtTime = (iso) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '')
 
@@ -178,9 +182,17 @@ const steps = [
             <h2 ref="resultHeading" tabindex="-1">{{ justCheckedIn ? `You’re checked in${dayNote}!` : `You’re already checked in${dayNote}` }}</h2>
             <p>Welcome, <strong>{{ (registration.full_name || auth.user?.name || '').split(' ')[0] }}</strong>. Your attendance at <strong>{{ registration.event_name }}</strong> is recorded.</p>
             <p class="ci-done__time"><AppIcon name="clock" :size="15" />Checked in {{ fmtDay(checkedInAt) }} at {{ fmtTime(checkedInAt) }}</p>
-            <div class="ci-actions">
-              <RouterLink class="ci-btn ci-btn--primary" to="/me">My registrations</RouterLink>
+            <!-- The event's questions after check-in are answered on the pass: send them there. -->
+            <div v-if="questionCount && !questionsAnswered" class="ci-ask">
+              <span class="ci-icon"><AppIcon name="check-circle" :size="20" /></span>
+              <p><strong lang="km">{{ questionCount === 1 ? 'សំណួរខ្លីមួយ' : `សំណួរខ្លីៗ ${questionCount}` }}</strong><span>{{ questionCount === 1 ? 'One quick question' : `${questionCount} quick questions` }} — it takes less than a minute.</span></p>
             </div>
+            <div class="ci-actions">
+              <RouterLink v-if="questionCount && !questionsAnswered" class="ci-btn ci-btn--primary" :to="passLink"><AppIcon name="pen" :size="16" />{{ questionCount === 1 ? 'Answer the question' : `Answer ${questionCount} quick questions` }}</RouterLink>
+              <RouterLink v-else class="ci-btn ci-btn--primary" :to="passLink">Open my pass</RouterLink>
+              <RouterLink class="ci-btn ci-btn--ghost" to="/me">My registrations</RouterLink>
+            </div>
+            <p v-if="questionCount && questionsAnswered" class="ci-ask__done"><AppIcon name="check" :size="14" />Your answers are saved — thank you.</p>
           </section>
 
           <!-- Checking in (straight after the scan, or the media answer) -->
@@ -285,6 +297,11 @@ const steps = [
 .ci-done p strong { color: var(--ci-ink); }
 .ci-done__time { display: inline-flex !important; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 99px; background: var(--ci-brand-soft); color: var(--ci-brand-dark) !important; font-weight: 600; font-size: .88rem; }
 .ci-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 12px; }
+.ci-ask { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 440px; margin-top: 10px; padding: 12px 14px; border: 1px solid #f3d9a6; border-radius: 12px; background: #fff8eb; text-align: left; }
+.ci-ask .ci-icon { flex: none; width: 40px; height: 40px; background: #fff; color: #8a5300; }
+.ci-ask p { display: grid; gap: 2px; max-width: none; margin: 0; color: #6b4a10 !important; font-size: .9rem; }
+.ci-ask p strong { color: #4a3208; font-size: 1rem; }
+.ci-ask__done { display: inline-flex; align-items: center; gap: 6px; color: var(--ci-brand-dark) !important; font-size: .88rem; }
 /* Which account is signed in, so a scan with the wrong account is easy to fix. */
 .ci-state .ci-account { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 6px; margin-top: 4px; padding: 8px 12px; border-radius: 10px; background: var(--ci-soft); color: var(--ci-text); font-size: .88rem; }
 .ci-account strong { color: var(--ci-ink); }
