@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import UserLayout from '../../layouts/UserLayout.vue'
 import AppIcon from '../../components/AppIcon.vue'
+import TwoFactorStep from '../../components/TwoFactorStep.vue'
 import logo from '../../assets/LLEE_Cambodia_Inverse_L.png'
 
 const router = useRouter()
@@ -44,16 +45,25 @@ const validateLogin = () => {
   return true
 }
 
+const goOn = () => {
+  const requestedPath = redirectPath.value
+  router.push(auth.canAccessAdmin ? (requestedPath.startsWith('/admin') ? requestedPath : '/admin') : (requestedPath && !requestedPath.startsWith('/admin') ? requestedPath : '/me'))
+}
+// The password was right and the account uses two-step sign-in: the authenticator code comes next.
+const twoFactor = ref(null)
+const twoFactorDone = (data) => { auth.saveSession(data); twoFactor.value = null; goOn() }
+const twoFactorRestart = () => { twoFactor.value = null; loginForm.password = ''; focus('login-password') }
+
 const login = async () => {
   if (auth.loading) return
   loginFormError.value = ''
   if (!validateLogin()) return
   try {
-    await auth.login(loginForm)
+    const challenge = await auth.login(loginForm)
     if (rememberMe.value) localStorage.setItem('event_remembered_identifier', loginForm.identifier)
     else localStorage.removeItem('event_remembered_identifier')
-    const requestedPath = redirectPath.value
-    router.push(auth.canAccessAdmin ? (requestedPath.startsWith('/admin') ? requestedPath : '/admin') : (requestedPath && !requestedPath.startsWith('/admin') ? requestedPath : '/me'))
+    if (challenge) { twoFactor.value = challenge; return }
+    goOn()
   } catch (error) {
     loginFormError.value = !error.response
       ? 'We couldn’t reach the server. Check your connection and try again.'
@@ -128,6 +138,9 @@ const clearSignup = (key) => { delete signupErrors[key]; signupFormError.value =
         <article class="au-card" aria-labelledby="au-title">
           <img class="au-logo" :src="logo" alt="Live &amp; Learn Cambodia" />
 
+          <TwoFactorStep v-if="twoFactor" :step="twoFactor" @done="twoFactorDone" @restart="twoFactorRestart" />
+
+          <template v-else>
           <nav class="au-switch" aria-label="Account">
             <RouterLink :to="{ path: '/login', query: keepRedirect }" :class="{ 'is-active': !isSignup }" :aria-current="!isSignup ? 'page' : undefined">Log in</RouterLink>
             <RouterLink :to="{ path: '/account/register', query: keepRedirect }" :class="{ 'is-active': isSignup }" :aria-current="isSignup ? 'page' : undefined">Sign up</RouterLink>
@@ -205,6 +218,7 @@ const clearSignup = (key) => { delete signupErrors[key]; signupFormError.value =
               <button type="submit" class="au-submit" :disabled="auth.loading"><span v-if="auth.loading" class="au-spinner" aria-hidden="true"></span>{{ auth.loading ? 'Creating account…' : 'Create account' }}</button>
             </form>
             <p class="au-foot">Already have an account? <RouterLink :to="{ path: '/login', query: keepRedirect }">Log in</RouterLink></p>
+          </template>
           </template>
         </article>
       </div>

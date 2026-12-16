@@ -77,3 +77,4 @@ Until then (`MAIL_MAILER=log`) emails are written to `backend/storage/logs/larav
 - Master Admins (`admin`) see every event; other staff roles only see and check in to events they created (`EventPolicy`).
 - Attendees can only view, edit, cancel, or self check-in their own registration. A registration's QR payload is the check-in credential, so it is never served publicly.
 - Sign-in, sign-up and password changes are rate limited to 10 requests per minute per IP.
+- Master Admins sign in with a code from an authenticator app (Google Authenticator, Microsoft Authenticator…) after their password. They set it up at their first sign-in and get 8 one-time backup codes for a lost phone; another Master Admin can reset it from Admin Accounts (edit the account). Which roles must use it is `TWO_FACTOR_ROLES` in `backend/.env` (default `admin`).

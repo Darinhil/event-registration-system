@@ -5,6 +5,7 @@ import api from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
 import UserLayout from '../../layouts/UserLayout.vue'
 import AppIcon from '../../components/AppIcon.vue'
+import TwoFactorStep from '../../components/TwoFactorStep.vue'
 import logo from '../../assets/LLEE_Cambodia_Inverse_L.png'
 
 // "Forgot password?": an emailed 6-digit code (AuthController::sendResetCode), then a new password.
@@ -62,6 +63,13 @@ const sendCode = async ({ again = false } = {}) => {
   }
 }
 
+const twoFactor = ref(null)
+const signIn = (data) => {
+  auth.saveSession(data)
+  const requested = keepRedirect.value?.redirect || ''
+  router.push(auth.canAccessAdmin ? (requested.startsWith('/admin') ? requested : '/admin') : (requested && !requested.startsWith('/admin') ? requested : '/me'))
+}
+
 const resetPassword = async () => {
   if (busy.value) return
   clearErrors()
@@ -74,9 +82,9 @@ const resetPassword = async () => {
   busy.value = true
   try {
     const { data } = await api.post('/auth/reset-password', { email: form.email, code: form.code, password: form.password, password_confirmation: form.passwordConfirmation })
-    auth.saveSession(data)
-    const requested = keepRedirect.value?.redirect || ''
-    router.push(auth.canAccessAdmin ? (requested.startsWith('/admin') ? requested : '/admin') : (requested && !requested.startsWith('/admin') ? requested : '/me'))
+    // Accounts with two-step sign-in still enter their authenticator code.
+    if (data.two_factor) { twoFactor.value = data; return }
+    signIn(data)
   } catch (error) {
     const fieldErrors = error.response?.status === 422 ? error.response.data?.errors || {} : {}
     if (fieldErrors.code) { errors.code = [fieldErrors.code].flat()[0]; form.code = ''; focus('fp-code') }
@@ -102,7 +110,12 @@ const useAnotherEmail = () => {
         <article class="au-card" aria-labelledby="fp-title">
           <img class="au-logo" :src="logo" alt="Live &amp; Learn Cambodia" />
 
-          <template v-if="step === 'email'">
+          <template v-if="twoFactor">
+            <p class="au-alert au-alert--info fp-changed" role="status"><AppIcon name="check-circle" :size="18" /><span>Your password has been changed.</span></p>
+            <TwoFactorStep :step="twoFactor" @done="signIn" @restart="router.push({ path: '/login', query: keepRedirect })" />
+          </template>
+
+          <template v-else-if="step === 'email'">
             <header class="au-head">
               <h1 id="fp-title">Forgot your password?</h1>
               <p>Enter the email you signed up with. We’ll send you a 6-digit code to choose a new password.</p>
@@ -172,6 +185,7 @@ const useAnotherEmail = () => {
 
 <style scoped>
 .fp-note { margin: 16px 0 0; }
+.fp-changed { margin-bottom: 18px; }
 .fp-code { font-size: 1.2rem; font-weight: 700; letter-spacing: .3em; }
 .fp-again { margin-top: 10px; }
 .fp-again .au-link:disabled { color: #6f8295; cursor: default; text-decoration: none; }

@@ -565,8 +565,12 @@ class AdminController extends Controller
             'role' => ['sometimes', 'required', Rule::in(User::STAFF_ROLES)],
             'password' => ['sometimes', 'nullable', 'string', Password::min(8)->uncompromised()],
             'must_change_password' => ['sometimes', 'boolean'],
+            'reset_two_factor' => ['sometimes', 'boolean'],
         ]);
         if (array_key_exists('password', $data) && ! $data['password']) unset($data['password']);
+        $resetTwoFactor = (bool) ($data['reset_two_factor'] ?? false);
+        unset($data['reset_two_factor']);
+        abort_if($resetTwoFactor && $request->user()->is($user), 422, 'You cannot reset your own two-step sign-in.');
         // Only Master Admins reach this route, so blocking self-demotion also guarantees one always remains.
         abort_if(isset($data['role']) && $data['role'] !== $user->role && $request->user()->is($user), 422, 'You cannot change your own role.');
         // Your own password is changed on your profile page, where the current one is asked for.
@@ -580,13 +584,25 @@ class AdminController extends Controller
         if (isset($data['password'])) \App\Models\ActivityLog::record('account.password_reset', $user, ['must_change_password' => (bool) $data['must_change_password']], $user->name);
         // A reset password must lock out whoever had the old one.
         if (isset($data['password'])) $user->tokens()->delete();
+        // A lost phone: they set up their authenticator app again at their next sign-in.
+        if ($resetTwoFactor && $user->two_factor_secret) {
+            $user->forceFill(['two_factor_secret' => null, 'two_factor_recovery_codes' => null, 'two_factor_confirmed_at' => null, 'two_factor_last_step' => null])->save();
+            $user->tokens()->delete();
+            \App\Models\ActivityLog::record('account.two_factor_reset', $user, [], $user->name);
+        }
         return response()->json(['data' => $this->presentAccount($user->fresh())]);
     }
 
     /** What the Admin Accounts page needs: no personnel or personal records. */
     private function presentAccount(User $user): array
     {
-        return $user->only(['id', 'name', 'email', 'phone', 'role', 'must_change_password', 'created_at']);
+        return [...$user->only(['id', 'name', 'email', 'phone', 'role', 'must_change_password', 'created_at']), 'two_factor' => $this->twoFactorStatus($user)];
+    }
+
+    /** 'on', 'required' (must set it up at next sign-in) or 'off'. */
+    private function twoFactorStatus(User $user): string
+    {
+        return $user->hasTwoFactor() ? 'on' : ($user->requiresTwoFactor() ? 'required' : 'off');
     }
 
     /** A phone number in the same shape sign-up accepts, used by no other account however it is written. */

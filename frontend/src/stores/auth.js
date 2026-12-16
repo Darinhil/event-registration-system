@@ -53,7 +53,13 @@ export const useAuthStore = defineStore('auth', {
     async login(credentials) {
       this.loading = true
       this.error = null
-      try { this.saveSession((await api.post('/auth/login', credentials)).data) } catch (error) { this.error = error.response?.data?.message || 'Unable to sign in.'; throw error } finally { this.loading = false }
+      try {
+        const { data } = await api.post('/auth/login', credentials)
+        // Two-step sign-in: no session yet, the caller asks for the authenticator code (TwoFactorStep).
+        if (data.two_factor) return data
+        this.saveSession(data)
+        return null
+      } catch (error) { this.error = error.response?.data?.message || 'Unable to sign in.'; throw error } finally { this.loading = false }
     },
     async registerAccount(details) {
       this.loading = true

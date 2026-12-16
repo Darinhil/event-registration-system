@@ -33,6 +33,7 @@ Route::middleware('throttle:10,1')->group(function (): void {
     Route::post('/auth/register', [AuthController::class, 'register']);
     Route::post('/auth/login', [AuthController::class, 'login']);
     Route::post('/auth/reset-password', [AuthController::class, 'resetPassword']);
+    Route::post('/auth/two-factor', [AuthController::class, 'twoFactor']);
 });
 // Each request sends an email, so fewer are allowed.
 Route::post('/auth/forgot-password', [AuthController::class, 'sendResetCode'])->middleware('throttle:5,1');

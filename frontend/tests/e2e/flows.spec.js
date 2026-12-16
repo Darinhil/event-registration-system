@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { API_URL } from '../../playwright.config.js'
+import { totp } from './totp.js'
 
 // The main flows, in a real browser against the real backend (data: backend/database/seeders/E2eSeeder.php).
 const PASSWORD = 'Example-Pass-123'
+const TWO_STEP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP' // E2eSeeder::TWO_STEP_SECRET
 
 const signIn = async (page, email) => {
   await page.goto('/login')
@@ -38,6 +40,42 @@ test('forgot password: the email carries over, a code is asked for, and a wrong 
   await page.getByRole('button', { name: 'Change password and sign in' }).click()
   await expect(page.locator('#fp-code-error')).toContainText('You have 4 tries left')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+})
+
+test('two-step sign-in: setting up the app shows backup codes once, then the code is asked at every sign-in', async ({ page }) => {
+  // The test server asks two-step sign-in of Officer Level 0 (E2eSeeder explains why).
+  await page.goto('/login')
+  await page.locator('#login-identifier').fill('officer0@example.com')
+  await page.locator('#login-password').fill(PASSWORD)
+  await page.locator('#login-password').press('Enter')
+  await expect(page.locator('#au-title')).toHaveText('Set up two-step sign-in')
+  await expect(page.locator('.tf-qr svg')).toBeVisible()
+
+  await page.getByText('Can’t scan it? Type this key instead').click()
+  const secret = (await page.locator('.tf-secret').textContent()).replace(/\s/g, '')
+  await page.locator('#tf-code').fill(totp(secret))
+  await page.getByRole('button', { name: 'Turn on and sign in' }).click()
+  await expect(page.locator('#au-title')).toHaveText('Save your backup codes')
+  await expect(page.locator('.tf-codes li')).toHaveCount(8)
+  await page.getByRole('button', { name: /I’ve saved them/ }).click()
+  await expect(page).toHaveURL(/\/admin/)
+})
+
+test('two-step sign-in: a Master Admin with the app on needs the current code', async ({ page }) => {
+  await page.goto('/login')
+  await page.locator('#login-identifier').fill('two.step@example.com')
+  await page.locator('#login-password').fill(PASSWORD)
+  await page.locator('#login-password').press('Enter')
+  await expect(page.locator('#au-title')).toHaveText('Two-step sign-in')
+
+  const right = totp(TWO_STEP_SECRET)
+  await page.locator('#tf-code').fill(right === '000000' ? '111111' : '000000')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.locator('.tf .au-alert')).toContainText('That code isn’t right')
+  await page.locator('#tf-code').fill(totp(TWO_STEP_SECRET))
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL(/\/admin/)
+  await expect(page.locator('#admin-sidebar')).toContainText('All Events')
 })
 
 test('a Manager only reaches the Personnel Portal', async ({ page }) => {

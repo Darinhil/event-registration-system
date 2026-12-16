@@ -15,6 +15,9 @@ use RuntimeException;
  */
 class E2eSeeder extends Seeder
 {
+    /** The authenticator key of two.step@example.com (frontend/tests/e2e/flows.spec.js makes its codes). */
+    public const TWO_STEP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+
     public function run(): void
     {
         if (app()->environment('production')) throw new RuntimeException('Test data is never seeded in production.');
@@ -52,6 +55,11 @@ class E2eSeeder extends Seeder
                 'full_name' => $name, 'registration_code' => 'LIVE-'.($index + 1), 'qr_token' => (string) \Illuminate\Support\Str::uuid(), 'status' => 'confirmed',
             ]);
         }
+
+        // Two-step sign-in. The test server asks it of Officer Level 0 (who sets it up) instead of Master Admins,
+        // who sign in too often in the tests for one code per 30 seconds. This Master Admin already has it on.
+        $twoStep = User::create(['name' => 'Two Step Admin', 'email' => 'two.step@example.com', 'password' => RoleExamplesSeeder::PASSWORD, 'role' => 'admin']);
+        $twoStep->forceFill(['two_factor_secret' => self::TWO_STEP_SECRET, 'two_factor_confirmed_at' => now()])->save();
 
         // A repeat no-show: registered for the forum and an older workshop, and came to neither.
         $workshop = Event::create([

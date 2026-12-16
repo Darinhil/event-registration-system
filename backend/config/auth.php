@@ -114,4 +114,7 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    // Roles that must also enter a code from an authenticator app to sign in (comma-separated; Master Admins by default).
+    'two_factor_roles' => array_values(array_filter(array_map('trim', explode(',', (string) env('TWO_FACTOR_ROLES', 'admin'))))),
+
 ];

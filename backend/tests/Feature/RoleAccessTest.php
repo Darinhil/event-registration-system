@@ -30,8 +30,10 @@ class RoleAccessTest extends TestCase
 
         $this->assertEqualsCanonicalizing([...User::STAFF_ROLES, 'attendee'], array_keys(RoleExamplesSeeder::ACCOUNTS));
         foreach (RoleExamplesSeeder::ACCOUNTS as $role => [, $email]) {
-            $this->postJson('/api/auth/login', ['identifier' => $email, 'password' => RoleExamplesSeeder::PASSWORD])
-                ->assertOk()->assertJsonPath('data.role', $role)->assertJsonPath('data.must_change_password', false);
+            $response = $this->postJson('/api/auth/login', ['identifier' => $email, 'password' => RoleExamplesSeeder::PASSWORD])->assertOk();
+            // Master Admins first set up their authenticator app (TwoFactorTest).
+            if ($role === 'admin') $response->assertJsonPath('two_factor', 'setup');
+            else $response->assertJsonPath('data.role', $role)->assertJsonPath('data.must_change_password', false);
         }
     }
 

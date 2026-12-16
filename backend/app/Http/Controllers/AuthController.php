@@ -6,10 +6,14 @@ use App\Http\Resources\UserResource;
 use App\Mail\PasswordResetCode;
 use App\Models\User;
 use App\Support\Identity;
+use App\Support\Totp;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -48,7 +52,94 @@ class AuthController extends Controller
             ->orderBy('id')->get()
             ->first(fn (User $candidate) => Hash::check($data['password'], $candidate->password));
         abort_unless($user, 422, 'Invalid credentials.');
+        if ($user->requiresTwoFactor() || $user->hasTwoFactor()) return $this->twoFactorChallenge($user);
         return response()->json(['data' => new UserResource($user), 'token' => $this->issueToken($user)]);
+    }
+
+    /** How long the code step may take after the password, and how many wrong codes it allows. */
+    private const TWO_FACTOR_MINUTES = 10;
+    private const TWO_FACTOR_ATTEMPTS = 5;
+    private const RECOVERY_CODE_COUNT = 8;
+
+    /**
+     * The password was right, but no sign-in yet: the app asks for the authenticator code. Someone who
+     * must use two-step sign-in and hasn't set it up gets the key to add to their app first.
+     */
+    private function twoFactorChallenge(User $user): \Illuminate\Http\JsonResponse
+    {
+        $challenge = Crypt::encryptString(json_encode(['user' => $user->id, 'expires' => now()->addMinutes(self::TWO_FACTOR_MINUTES)->timestamp, 'nonce' => Str::random(16)]));
+        if ($user->hasTwoFactor()) return response()->json(['two_factor' => 'verify', 'challenge' => $challenge]);
+
+        // A key not yet confirmed is kept, so signing in again shows the same QR code.
+        if (! $user->two_factor_secret) $user->forceFill(['two_factor_secret' => Totp::secret()])->save();
+        $account = $user->email ?: ($user->phone ?: $user->name);
+
+        return response()->json(['two_factor' => 'setup', 'challenge' => $challenge, 'setup' => [
+            'secret' => $user->two_factor_secret,
+            'uri' => Totp::uri($user->two_factor_secret, $account, (string) (config('mail.from.name') ?: config('app.name'))),
+        ]]);
+    }
+
+    /** The second step: a code from the app (or a backup code) finishes signing in; the first one also switches it on. */
+    public function twoFactor(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $data = $request->validate(['challenge' => ['required', 'string'], 'code' => ['nullable', 'string', 'max:20'], 'recovery_code' => ['nullable', 'string', 'max:20']]);
+        $again = fn () => throw ValidationException::withMessages(['challenge' => 'Signing in took too long. Please sign in again.']);
+        try {
+            $challenge = json_decode(Crypt::decryptString($data['challenge']), true, flags: JSON_THROW_ON_ERROR);
+        } catch (\Throwable) {
+            $again();
+        }
+        if (($challenge['expires'] ?? 0) < now()->timestamp) $again();
+        $user = User::find($challenge['user'] ?? null);
+        if (! $user || ! $user->two_factor_secret) $again();
+
+        $attempts = 'two-factor-attempts:'.$challenge['nonce'];
+        if (Cache::get($attempts, 0) >= self::TWO_FACTOR_ATTEMPTS) throw ValidationException::withMessages(['challenge' => 'Too many wrong codes. Please sign in again.']);
+        $wrong = function (string $field, string $message) use ($attempts): never {
+            Cache::put($attempts, Cache::get($attempts, 0) + 1, now()->addMinutes(self::TWO_FACTOR_MINUTES));
+            throw ValidationException::withMessages([$field => $message]);
+        };
+
+        $settingUp = ! $user->hasTwoFactor();
+        $recoveryCode = strtolower(trim((string) ($data['recovery_code'] ?? '')));
+        if ($recoveryCode !== '' && ! $settingUp) {
+            $codes = $user->two_factor_recovery_codes ?? [];
+            $used = collect($codes)->search(fn (string $hash) => Hash::check($recoveryCode, $hash));
+            if ($used === false) $wrong('recovery_code', 'That backup code isn’t right, or it was already used.');
+            unset($codes[$used]);
+            $user->forceFill(['two_factor_recovery_codes' => array_values($codes)])->save();
+            \App\Models\ActivityLog::record('account.backup_code_used', $user, ['backup_codes_left' => count($codes)], $user->name, $user);
+        } else {
+            $step = Totp::match($user->two_factor_secret, preg_replace('/\s/', '', (string) ($data['code'] ?? '')));
+            // A code already used to sign in can't be used again.
+            if ($step === null || ($user->two_factor_last_step !== null && $step <= $user->two_factor_last_step)) {
+                $wrong('code', 'That code isn’t right. Enter the 6-digit code your authenticator app shows now.');
+            }
+            $user->forceFill(['two_factor_last_step' => $step])->save();
+        }
+        Cache::forget($attempts);
+
+        $response = ['data' => new UserResource($user), 'token' => $this->issueToken($user)];
+        if ($settingUp) {
+            $response['recovery_codes'] = $this->newRecoveryCodes($user);
+            $user->forceFill(['two_factor_confirmed_at' => now()])->save();
+            \App\Models\ActivityLog::record('account.two_factor_enabled', $user, [], $user->name, $user);
+        } else {
+            $response['backup_codes_left'] = count($user->two_factor_recovery_codes ?? []);
+        }
+
+        return response()->json($response);
+    }
+
+    /** Fresh one-time backup codes ("abcd-2345", no look-alike 0/o or 1/l): shown once, stored hashed. */
+    private function newRecoveryCodes(User $user): array
+    {
+        $part = fn () => implode('', array_map(fn () => 'abcdefghjkmnpqrstuvwxyz23456789'[random_int(0, 30)], range(1, 4)));
+        $codes = collect(range(1, self::RECOVERY_CODE_COUNT))->map(fn () => $part().'-'.$part())->all();
+        $user->forceFill(['two_factor_recovery_codes' => array_map(fn (string $code) => Hash::make($code), $codes)])->save();
+
+        return $codes;
     }
 
     /** How long an emailed reset code works, how many wrong tries it survives, and how soon another can be sent. */
@@ -114,6 +205,12 @@ class AuthController extends Controller
         $user->update(['password' => $data['password'], 'must_change_password' => false]);
         $user->tokens()->delete();
         \App\Models\ActivityLog::record('account.password_reset_by_email', $user, [], $user->name, $user);
+        // The emailed code replaces the password, not the authenticator code.
+        if ($user->requiresTwoFactor() || $user->hasTwoFactor()) {
+            $challenge = $this->twoFactorChallenge($user);
+
+            return $challenge->setData([...$challenge->getData(true), 'message' => 'Your password has been changed.']);
+        }
 
         return response()->json(['data' => new UserResource($user->fresh()), 'token' => $this->issueToken($user), 'message' => 'Your password has been changed.']);
     }

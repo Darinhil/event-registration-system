@@ -128,7 +128,7 @@ const dialog = ref(null)
 const dialogBusy = ref(false)
 const dialogError = ref('')
 const nextRole = ref('')
-const editForm = reactive({ name: '', phone: '', password: '', mustChange: true })
+const editForm = reactive({ name: '', phone: '', password: '', mustChange: true, resetTwoFactor: false })
 const editShowPassword = ref(false)
 const staffProfile = ref(null)
 const staffProfileLoading = ref(false)
@@ -142,7 +142,7 @@ const openDialog = async (state, trigger) => {
   dialogError.value = ''
   copied.value = ''
   nextRole.value = state.account?.role || ''
-  Object.assign(editForm, { name: state.account?.name || '', phone: state.account?.phone || '', password: '', mustChange: true })
+  Object.assign(editForm, { name: state.account?.name || '', phone: state.account?.phone || '', password: '', mustChange: true, resetTwoFactor: false })
   editShowPassword.value = false
   staffProfile.value = null
   await nextTick()
@@ -240,10 +240,10 @@ const confirmDialog = async () => {
   dialogError.value = ''
   try {
     if (type === 'edit') {
-      const body = { name: editForm.name.trim(), phone: editForm.phone.trim() || null, ...(editForm.password ? { password: editForm.password, must_change_password: editForm.mustChange } : {}) }
+      const body = { name: editForm.name.trim(), phone: editForm.phone.trim() || null, ...(editForm.password ? { password: editForm.password, must_change_password: editForm.mustChange } : {}), ...(editForm.resetTwoFactor ? { reset_two_factor: true } : {}) }
       const { data } = await api.put(`/admin/admin-accounts/${account.id}`, body)
       replaceAccount(data.data)
-      notify('success', editForm.password ? `${data.data.name}’s account was updated and they were signed out everywhere.` : `${data.data.name}’s account was updated.`)
+      notify('success', editForm.password || editForm.resetTwoFactor ? `${data.data.name}’s account was updated and they were signed out everywhere.` : `${data.data.name}’s account was updated.`)
     } else if (type === 'role') {
       const { data } = await api.put(`/admin/admin-accounts/${account.id}`, { role: nextRole.value })
       replaceAccount(data.data)
@@ -393,6 +393,7 @@ onMounted(load)
                 </td>
                 <td>
                   <span class="aa-status" :class="account.must_change_password ? 'is-pending' : 'is-active'">{{ account.must_change_password ? 'Must set a password' : 'Active' }}</span>
+                  <small v-if="account.two_factor && account.two_factor !== 'off'" class="aa-added aa-2fa" :class="{ 'is-on': account.two_factor === 'on' }"><AppIcon name="shield-check" :size="12" />{{ account.two_factor === 'on' ? 'Two-step sign-in on' : 'Sets up two-step sign-in at next sign-in' }}</small>
                   <small v-if="addedOn(account.created_at)" class="aa-added">Added {{ addedOn(account.created_at) }}</small>
                 </td>
                 <td class="aa-col-actions">
@@ -489,6 +490,7 @@ onMounted(load)
                 <p id="aa-edit-password-hint" class="aa-hint">Leave empty to keep their current password. A new one signs them out everywhere. <button type="button" class="aa-link" @click="fillPassword">Create one for me</button></p>
               </div>
               <label v-if="editForm.password" class="aa-check"><input v-model="editForm.mustChange" type="checkbox" />Ask them to choose a new password when they next sign in</label>
+              <label v-if="dialog.account?.two_factor === 'on'" class="aa-check"><input v-model="editForm.resetTwoFactor" type="checkbox" /><span>Reset two-step sign-in <small class="aa-check-note">For a lost or new phone: they set up their authenticator app again when they next sign in.</small></span></label>
             </template>
 
             <template v-else-if="dialog.type === 'profile'">
@@ -653,6 +655,9 @@ onMounted(load)
 .aa-status.is-active { color: var(--aa-green); }
 .aa-status.is-pending { color: var(--aa-amber); }
 .aa-added { display: block; margin-top: 3px; color: var(--aa-muted); font-size: .74rem; }
+.aa-2fa { display: flex; align-items: center; gap: 4px; }
+.aa-2fa.is-on { color: var(--aa-green-dark); }
+.aa-check-note { display: block; margin-top: 2px; color: var(--aa-muted); font-size: .8rem; }
 .aa-col-actions { text-align: right; }
 .aa-actions { display: flex; flex-wrap: nowrap; justify-content: flex-end; gap: 2px; }
 .aa-self-note { color: var(--aa-muted); font-size: .8rem; }

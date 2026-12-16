@@ -20,6 +20,10 @@ class User extends Authenticatable
 
     public function isStaff(): bool { return in_array($this->role, self::STAFF_ROLES, true); }
 
+    /** Roles that must sign in with an authenticator app as well as their password (config/auth.php). */
+    public function requiresTwoFactor(): bool { return in_array($this->role, config('auth.two_factor_roles'), true); }
+    public function hasTwoFactor(): bool { return $this->two_factor_confirmed_at !== null && $this->two_factor_secret !== null; }
+
     public function isMasterAdmin(): bool { return $this->role === 'admin'; }
 
     /** The phone number in one form, so signing in with "012345678" finds the account made with "012 345 678". */
@@ -60,6 +64,8 @@ class User extends Authenticatable
         'password',
         'remember_token',
         'personnel_profile',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
     ];
 
     /**
@@ -73,6 +79,9 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'must_change_password' => 'boolean',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_recovery_codes' => 'encrypted:array',
+            'two_factor_confirmed_at' => 'datetime',
             'personal_information' => 'array',
             'professional_qualifications' => 'array',
             'family_information' => 'array',
