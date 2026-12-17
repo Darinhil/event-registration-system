@@ -60,8 +60,23 @@ class StaffRequestTest extends TestCase
         Sanctum::actingAs($this->officer);
         $base = ['approver_id' => $this->manager->id];
 
-        $this->postJson('/api/me/requests', [...$base, 'type' => 'travel', 'details' => ['destination' => 'Siem Reap']])->assertStatus(422)->assertJsonValidationErrors(['details.purpose', 'details.start_date', 'details.transport']);
-        $this->postJson('/api/me/requests', [...$base, 'type' => 'travel', 'details' => ['purpose' => 'Workshop', 'destination' => 'Siem Reap', 'start_date' => '2030-02-01', 'end_date' => '2030-02-03', 'transport' => 'Bus', 'costs' => ['transport' => 20, 'meals' => 15.5]]])->assertCreated()->assertJsonPath('data.details.costs.meals', 15.5);
+        // The Travel Application Form: the first traveller is required, the other rows only for group trips.
+        $this->postJson('/api/me/requests', [...$base, 'type' => 'travel', 'details' => ['staff_members' => [['full_name' => 'Dara']]]])->assertStatus(422)
+            ->assertJsonValidationErrors(['details.purpose', 'details.staff_members.0.destination', 'details.staff_members.0.departure_date', 'details.transportation_methods']);
+        $travel = ['purpose' => 'Workshop', 'project_name' => 'CREFA', 'transportation_methods' => ['Office Car', 'Boat/Taxi'], 'staff_members' => [
+            ['full_name' => 'Dara', 'position' => 'Officer', 'destination' => 'Siem Reap', 'departure_date' => '2030-02-01', 'return_date' => '2030-02-03'],
+            ['full_name' => 'Sophea', 'position' => 'Assistant', 'destination' => 'Siem Reap', 'departure_date' => '2030-02-01', 'return_date' => '2030-02-03'],
+            ['full_name' => '', 'position' => '', 'destination' => '', 'departure_date' => '', 'return_date' => ''],
+        ]];
+        $this->postJson('/api/me/requests', [...$base, 'type' => 'travel', 'details' => [...$travel, 'transportation_methods' => ['Rocket']]])->assertJsonValidationErrors('details.transportation_methods.0');
+        $this->postJson('/api/me/requests', [...$base, 'type' => 'travel', 'details' => [...$travel, 'staff_members' => [[...$travel['staff_members'][0], 'return_date' => '2030-01-31']]]])->assertJsonValidationErrors('details.staff_members.0.return_date');
+        $this->postJson('/api/me/requests', [...$base, 'type' => 'travel', 'details' => $travel])->assertCreated()
+            ->assertJsonPath('data.summary', 'Siem Reap · 1 Feb 2030 · 2 people')
+            ->assertJsonPath('data.details.staff_members.1.full_name', 'Sophea')
+            ->assertJsonPath('data.details.transportation_methods', ['Office Car', 'Boat/Taxi']);
+        // Requests sent on the older form still show their summary.
+        $old = StaffRequest::create(['user_id' => $this->officer->id, 'type' => 'travel', 'approver_id' => $this->manager->id, 'status' => 'pending', 'details' => ['purpose' => 'Visit', 'destination' => 'Kampot', 'start_date' => '2029-05-01', 'end_date' => '2029-05-02', 'transport' => 'Bus']]);
+        $this->assertContains('Kampot · 1 May 2029', collect($this->getJson('/api/me/requests')->json('data'))->where('id', $old->id)->pluck('summary')->all());
 
         $this->postJson('/api/me/requests', [...$base, 'type' => 'fuel', 'details' => ['vehicle' => 'Car-001', 'month' => 2, 'year' => 2030, 'records' => []]])->assertStatus(422)->assertJsonValidationErrors('details.records');
         $this->postJson('/api/me/requests', [...$base, 'type' => 'fuel', 'details' => ['vehicle' => 'Car-001', 'month' => 2, 'year' => 2030, 'records' => [['date' => '2030-02-02', 'mileage' => 1000, 'liters' => 30, 'cost' => 36.5]]]])->assertCreated()->assertJsonPath('data.summary', 'Car-001 · Feb 2030 · $36.50');

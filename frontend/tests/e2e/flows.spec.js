@@ -136,6 +136,34 @@ test('a budget goes to its team’s Checker, not to the person who sent it', asy
   await expect(page.locator('.finance-feedback')).toContainText('Budget checked')
 })
 
+test('a staff member sends a travel application for two people and their manager can read it', async ({ page }) => {
+  await signIn(page, 'officer1@example.com')
+  await page.goto('/admin/personnel-profile?section=travel-application')
+  await page.locator('#tr-purpose').fill('Climate workshop')
+  await page.locator('#tr-project').fill('CREFA')
+  for (const [index, name] of [[1, 'Dara Sok'], [2, 'Sophea Chan']]) {
+    await page.getByLabel(`Staff member ${index} full name`).fill(name)
+    await page.getByLabel(`Staff member ${index} destination`).fill('Siem Reap')
+    await page.getByLabel(`Staff member ${index} departure date`).fill('01/02/2030')
+    await page.getByLabel(`Staff member ${index} departure date`).blur()
+    await page.getByLabel(`Staff member ${index} return date`).fill('03/02/2030')
+    await page.getByLabel(`Staff member ${index} return date`).blur()
+  }
+  await page.locator('label', { hasText: 'Office Car' }).locator('input').check()
+  const manager = await page.locator('#rq-approver option', { hasText: 'Manager Example' }).getAttribute('value')
+  await page.locator('#rq-approver').selectOption(manager)
+  await page.getByRole('button', { name: 'Submit application' }).click()
+  // Accepted by the server (it used to expect the older form's fields).
+  await expect(page.getByText('Siem Reap · 1 Feb 2030 · 2 people')).toBeVisible()
+
+  await page.evaluate(() => localStorage.clear())
+  await signIn(page, 'manager@example.com')
+  await page.goto('/admin/personnel-profile?section=my-requests')
+  await page.getByRole('button', { name: /To approve/ }).click()
+  await page.locator('tr', { hasText: 'Siem Reap · 1 Feb 2030 · 2 people' }).getByRole('button', { name: 'Review' }).click()
+  await expect(page.locator('.mr-lines')).toContainText('Sophea Chan → Siem Reap, 1 Feb 2030 – 3 Feb 2030')
+})
+
 test('a Manager only reaches the Personnel Portal', async ({ page }) => {
   await signIn(page, 'manager@example.com')
   await page.goto('/admin/admin-accounts')

@@ -73,12 +73,14 @@ const download = async () => {
 }
 
 // The details a person typed, as label/value rows for the review dialog.
-const LABELS = { leave_type: 'Leave type', start_date: 'Start date', end_date: 'End date', working_days: 'Working days', reason: 'Reason', purpose: 'Purpose', destination: 'Destination', accommodation: 'Accommodation', transport: 'Transportation', vehicle: 'Vehicle', department: 'Department', budget_line: 'Budget line', required_date: 'Needed by', tax: 'Tax', justification: 'Justification', field: 'Field', value: 'New value' }
+const LABELS = { leave_type: 'Leave type', start_date: 'Start date', end_date: 'End date', working_days: 'Working days', reason: 'Reason', purpose: 'Purpose', destination: 'Destination', accommodation: 'Accommodation', transport: 'Transportation', project_name: 'Project', transportation_methods: 'Transportation', transportation_other: 'Other transportation', vehicle: 'Vehicle', department: 'Department', budget_line: 'Budget line', required_date: 'Needed by', tax: 'Tax', justification: 'Justification', field: 'Field', value: 'New value' }
 const detailRows = computed(() => Object.entries(selected.value?.details || {})
   .filter(([key, value]) => LABELS[key] && value !== null && value !== '')
-  .map(([key, value]) => [LABELS[key], /_date$/.test(key) ? day(value) : key === 'leave_type' ? label(String(value)).replaceAll('_', ' ') : value]))
+  .map(([key, value]) => [LABELS[key], Array.isArray(value) ? value.join(', ') : /_date$/.test(key) ? day(value) : key === 'leave_type' ? label(String(value)).replaceAll('_', ' ') : value]))
 const lines = computed(() => {
   const details = selected.value?.details || {}
+  // Travel Application Form: one line per traveller.
+  if (details.staff_members) return details.staff_members.filter((row) => row.full_name).map((row) => `${row.full_name}${row.position ? ` (${row.position})` : ''} → ${row.destination || '—'}, ${day(row.departure_date)} – ${day(row.return_date)}${row.remarks ? ` · ${row.remarks}` : ''}`)
   if (details.records) return details.records.map((row) => `${day(row.date)} — ${row.liters} L, $${row.cost}${row.mileage ? `, ${row.mileage} km` : ''}`)
   if (details.items) return details.items.map((row) => `${row.quantity} × ${row.description} at $${row.unit_cost}`)
   if (details.costs) return Object.entries(details.costs).filter(([, value]) => value).map(([key, value]) => `${label(key)}: $${value}`)

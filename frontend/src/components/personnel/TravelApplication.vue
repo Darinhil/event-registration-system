@@ -28,12 +28,12 @@ const validate = () => {
   const found = {}
   if (!form.purpose.trim()) found.purpose = 'Describe the purpose of this trip.'
   const firstStaffMember = form.staff_members[0]
-  if (!firstStaffMember.full_name.trim()) found['staff_members[0].full_name'] = 'Enter the first traveling staff member’s name.'
-  if (!firstStaffMember.destination.trim()) found['staff_members[0].destination'] = 'Enter the destination.'
-  if (!firstStaffMember.departure_date) found['staff_members[0].departure_date'] = 'Choose the departure date.'
-  if (!firstStaffMember.return_date) found['staff_members[0].return_date'] = 'Choose the return date.'
+  if (!firstStaffMember.full_name.trim()) found['staff_members.0.full_name'] = 'Enter the first traveling staff member’s name.'
+  if (!firstStaffMember.destination.trim()) found['staff_members.0.destination'] = 'Enter the destination.'
+  if (!firstStaffMember.departure_date) found['staff_members.0.departure_date'] = 'Choose the departure date.'
+  if (!firstStaffMember.return_date) found['staff_members.0.return_date'] = 'Choose the return date.'
   else if (firstStaffMember.departure_date && firstStaffMember.return_date < firstStaffMember.departure_date) {
-    found['staff_members[0].return_date'] = 'The return date can’t be before the departure date.'
+    found['staff_members.0.return_date'] = 'The return date can’t be before the departure date.'
   }
   if (!form.transportation_methods.length) found.transportation_methods = 'Select at least one transportation method.'
   if (!approverId.value) found.approver_id = 'Choose who should approve this request.'
@@ -95,21 +95,21 @@ const printForm = () => {
             <div v-for="(member, index) in form.staff_members" :key="index" class="travel-staff-row">
               <span class="travel-row-number">{{ index + 1 }}</span>
               <div>
-                <input v-model="member.full_name" type="text" :aria-label="`Staff member ${index + 1} full name`" :aria-invalid="errors[`staff_members[${index}].full_name`] ? 'true' : undefined" />
-                <p v-if="errors[`staff_members[${index}].full_name`]" class="lv-error">{{ errors[`staff_members[${index}].full_name`] }}</p>
+                <input v-model="member.full_name" type="text" :aria-label="`Staff member ${index + 1} full name`" :aria-invalid="errors[`staff_members.${index}.full_name`] ? 'true' : undefined" />
+                <p v-if="errors[`staff_members.${index}.full_name`]" class="lv-error">{{ errors[`staff_members.${index}.full_name`] }}</p>
               </div>
               <input v-model="member.position" type="text" :aria-label="`Staff member ${index + 1} position`" />
               <div>
-                <input v-model="member.destination" type="text" :aria-label="`Staff member ${index + 1} destination`" :aria-invalid="errors[`staff_members[${index}].destination`] ? 'true' : undefined" />
-                <p v-if="errors[`staff_members[${index}].destination`]" class="lv-error">{{ errors[`staff_members[${index}].destination`] }}</p>
+                <input v-model="member.destination" type="text" :aria-label="`Staff member ${index + 1} destination`" :aria-invalid="errors[`staff_members.${index}.destination`] ? 'true' : undefined" />
+                <p v-if="errors[`staff_members.${index}.destination`]" class="lv-error">{{ errors[`staff_members.${index}.destination`] }}</p>
               </div>
               <div>
-                <DateInput v-model="member.departure_date" :aria-label="`Staff member ${index + 1} departure date`" :aria-invalid="errors[`staff_members[${index}].departure_date`] ? 'true' : undefined" />
-                <p v-if="errors[`staff_members[${index}].departure_date`]" class="lv-error">{{ errors[`staff_members[${index}].departure_date`] }}</p>
+                <DateInput v-model="member.departure_date" :aria-label="`Staff member ${index + 1} departure date`" :aria-invalid="errors[`staff_members.${index}.departure_date`] ? 'true' : undefined" />
+                <p v-if="errors[`staff_members.${index}.departure_date`]" class="lv-error">{{ errors[`staff_members.${index}.departure_date`] }}</p>
               </div>
               <div>
-                <DateInput v-model="member.return_date" :aria-label="`Staff member ${index + 1} return date`" :min="member.departure_date || undefined" :aria-invalid="errors[`staff_members[${index}].return_date`] ? 'true' : undefined" />
-                <p v-if="errors[`staff_members[${index}].return_date`]" class="lv-error">{{ errors[`staff_members[${index}].return_date`] }}</p>
+                <DateInput v-model="member.return_date" :aria-label="`Staff member ${index + 1} return date`" :min="member.departure_date || undefined" :aria-invalid="errors[`staff_members.${index}.return_date`] ? 'true' : undefined" />
+                <p v-if="errors[`staff_members.${index}.return_date`]" class="lv-error">{{ errors[`staff_members.${index}.return_date`] }}</p>
               </div>
               <input v-model="member.remarks" type="text" :aria-label="`Staff member ${index + 1} remarks`" />
             </div>

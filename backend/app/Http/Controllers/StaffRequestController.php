@@ -22,6 +22,8 @@ use Illuminate\Validation\ValidationException;
 class StaffRequestController extends Controller
 {
     private const TRANSPORT = ['Car', 'Motorbike', 'Bus', 'Airplane', 'Other'];
+    /** The ways to travel on the Travel Application Form (TravelApplication.vue). */
+    private const TRAVEL_TRANSPORT = ['Office Car', 'Boat/Taxi', 'Airplane', 'Office Motorcycles', 'Public Transportation', 'Other'];
 
     public function index(Request $request): JsonResponse
     {
@@ -132,23 +134,30 @@ class StaffRequestController extends Controller
                 'details.balance' => ['nullable', 'numeric'],
                 'details.staff_signature' => ['nullable', 'string', 'max:200'],
             ],
+            // The Travel Application Form (TravelApplication.vue): who travels where and when, and how.
+            // The first traveller is required; the other rows are filled only for group trips.
             'travel' => [
                 'details' => ['required', 'array'],
                 'details.purpose' => ['required', 'string', 'max:1000'],
-                'details.destination' => ['required', 'string', 'max:200'],
-                'details.accommodation' => ['nullable', 'string', 'max:200'],
-                'details.start_date' => ['required', 'date_format:Y-m-d'],
-                'details.end_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:details.start_date'],
-                'details.transport' => ['required', Rule::in(self::TRANSPORT)],
-                'details.distance' => ['nullable', 'numeric', 'min:0'],
-                'details.costs' => ['nullable', 'array'],
-                'details.costs.transport' => ['nullable', 'numeric', 'min:0'],
-                'details.costs.accommodation' => ['nullable', 'numeric', 'min:0'],
-                'details.costs.meals' => ['nullable', 'numeric', 'min:0'],
-                'details.costs.fuel' => ['nullable', 'numeric', 'min:0'],
-                'details.costs.tolls' => ['nullable', 'numeric', 'min:0'],
-                'details.costs.parking' => ['nullable', 'numeric', 'min:0'],
-                'details.costs.other' => ['nullable', 'numeric', 'min:0'],
+                'details.project_name' => ['nullable', 'string', 'max:150'],
+                'details.staff_members' => ['required', 'array', 'min:1', 'max:20'],
+                'details.staff_members.*.full_name' => ['nullable', 'string', 'max:150'],
+                'details.staff_members.*.position' => ['nullable', 'string', 'max:150'],
+                'details.staff_members.*.destination' => ['nullable', 'string', 'max:200'],
+                'details.staff_members.*.departure_date' => ['nullable', 'date_format:Y-m-d'],
+                'details.staff_members.*.return_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:details.staff_members.*.departure_date'],
+                'details.staff_members.*.remarks' => ['nullable', 'string', 'max:500'],
+                'details.staff_members.0.full_name' => ['required', 'string', 'max:150'],
+                'details.staff_members.0.destination' => ['required', 'string', 'max:200'],
+                'details.staff_members.0.departure_date' => ['required', 'date_format:Y-m-d'],
+                'details.staff_members.0.return_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:details.staff_members.0.departure_date'],
+                'details.transportation_methods' => ['required', 'array', 'min:1'],
+                'details.transportation_methods.*' => ['required', 'distinct', Rule::in(self::TRAVEL_TRANSPORT)],
+                'details.transportation_other' => ['nullable', 'string', 'max:150'],
+                'details.requester_name' => ['nullable', 'string', 'max:150'],
+                'details.request_date' => ['nullable', 'date_format:Y-m-d'],
+                'details.approver_name' => ['nullable', 'string', 'max:150'],
+                'details.approval_date' => ['nullable', 'date_format:Y-m-d'],
             ],
             'fuel' => [
                 'details' => ['required', 'array'],
@@ -234,13 +243,23 @@ class StaffRequestController extends Controller
 
         return match ($item->type) {
             'leave' => (Timesheet::LEAVE_TYPES[$details['leave_type']] ?? 'Leave').' leave · '.$details['working_days'].' working '.($details['working_days'] === 1 ? 'day' : 'days').' from '.Carbon::parse($details['start_date'])->format('j M Y'),
-            'travel' => $details['destination'].' · '.Carbon::parse($details['start_date'])->format('j M Y'),
+            'travel' => $this->travelSummary($details),
             'fuel' => $details['vehicle'].' · '.Carbon::create($details['year'], $details['month'], 1)->format('M Y').' · $'.$sum($details['records'], fn ($row) => (float) $row['cost']),
             'purchase' => $details['purpose'].' · $'.$sum($details['items'], fn ($row) => (float) $row['quantity'] * (float) $row['unit_cost']),
             'profile_change' => $details['field'].' → '.$details['value'],
             'dsa_claim' => $details['place_of_activity'].' · $'.number_format(array_sum(array_map(fn ($row) => (float) $row['rate'] - (float) ($row['deducted'] ?? 0), $details['dsa_rows'] ?? [])) + array_sum(array_map(fn ($row) => (float) $row['amount'], $details['transport_rows'] ?? [])), 2),
             'transportation_claim' => $details['destination'].' · '.number_format((float) $details['distance'], 1).' km · $'.$sum(['fuel_cost' => $details['fuel_cost'] ?? 0, 'tolls' => $details['tolls'] ?? 0, 'parking' => $details['parking'] ?? 0, 'other' => $details['other'] ?? 0], fn ($value) => (float) $value),
         };
+    }
+
+    /** "Battambang · 3 Jan 2027 · 3 people"; requests made on the older form had one destination and start date. */
+    private function travelSummary(array $details): string
+    {
+        if (! isset($details['staff_members'])) return $details['destination'].' · '.Carbon::parse($details['start_date'])->format('j M Y');
+        $travellers = array_values(array_filter($details['staff_members'], fn ($member) => filled($member['full_name'] ?? null)));
+        $first = $details['staff_members'][0];
+
+        return $first['destination'].' · '.Carbon::parse($first['departure_date'])->format('j M Y').(count($travellers) > 1 ? ' · '.count($travellers).' people' : '');
     }
 
     private function isApprover(User $user): bool { return in_array($user->role, OvertimeRequest::APPROVER_ROLES, true); }
