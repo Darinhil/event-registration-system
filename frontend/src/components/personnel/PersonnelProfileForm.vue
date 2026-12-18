@@ -412,6 +412,54 @@ const removeContactDetail = (index) => {
 const showAddressEntry = ref(false)
 const addressEntry = reactive(emptyAddress())
 const editingAddressIndex = ref(null)
+const cambodiaPlaces = reactive({ provinces: [], districts: [], communes: [], villages: [] })
+const loadingAddressPlaces = ref(false)
+const addressPlacesError = ref('')
+const fetchAddressPlaces = async (path) => {
+  const response = await fetch(`https://opengeo-cambodia.pphat.me/api/admin/${path}`)
+  if (!response.ok) throw new Error('Could not load Cambodia address options.')
+  const result = await response.json()
+  if (!result.success || !Array.isArray(result.data)) throw new Error('Could not load Cambodia address options.')
+  return result.data
+}
+const loadProvinces = async () => {
+  if (cambodiaPlaces.provinces.length) return
+  loadingAddressPlaces.value = true
+  addressPlacesError.value = ''
+  try { cambodiaPlaces.provinces = await fetchAddressPlaces('provinces') }
+  catch { addressPlacesError.value = 'Cambodia locations could not load. Check your connection and try again.' }
+  finally { loadingAddressPlaces.value = false }
+}
+const toggleAddressEntry = async () => {
+  showAddressEntry.value = !showAddressEntry.value
+  if (showAddressEntry.value) await loadProvinces()
+}
+const loadAddressChildren = async (level, id) => {
+  const path = level === 'districts' ? `provinces/${id}/districts` : level === 'communes' ? `districts/${id}/communes` : `communes/${id}/villages`
+  loadingAddressPlaces.value = true
+  addressPlacesError.value = ''
+  try { cambodiaPlaces[level] = await fetchAddressPlaces(path) }
+  catch { cambodiaPlaces[level] = []; addressPlacesError.value = 'Cambodia locations could not load. Check your connection and try again.' }
+  finally { loadingAddressPlaces.value = false }
+}
+const handleAddressProvinceChange = async () => {
+  addressEntry.district = ''; addressEntry.commune = ''; addressEntry.village = ''
+  cambodiaPlaces.districts = []; cambodiaPlaces.communes = []; cambodiaPlaces.villages = []
+  const province = cambodiaPlaces.provinces.find((place) => place.name_en === addressEntry.province)
+  if (province) await loadAddressChildren('districts', province.id)
+}
+const handleAddressDistrictChange = async () => {
+  addressEntry.commune = ''; addressEntry.village = ''
+  cambodiaPlaces.communes = []; cambodiaPlaces.villages = []
+  const district = cambodiaPlaces.districts.find((place) => place.name_en === addressEntry.district)
+  if (district) await loadAddressChildren('communes', district.id)
+}
+const handleAddressCommuneChange = async () => {
+  addressEntry.village = ''
+  cambodiaPlaces.villages = []
+  const commune = cambodiaPlaces.communes.find((place) => place.name_en === addressEntry.commune)
+  if (commune) await loadAddressChildren('villages', commune.id)
+}
 const syncPrimaryAddress = (address = form.addresses[0]) => {
   for (const key of ['houseNumber', 'streetNumber', 'village', 'commune', 'district', 'province', 'postalCode']) form[key] = address?.[key] || ''
 }
@@ -427,9 +475,21 @@ const addAddress = async () => {
   await save()
 }
 const editAddress = (index) => {
-  Object.assign(addressEntry, { ...emptyAddress(), ...form.addresses[index] })
+  const address = { ...emptyAddress(), ...form.addresses[index] }
+  Object.assign(addressEntry, address)
   editingAddressIndex.value = index
   showAddressEntry.value = true
+  addressPlacesError.value = ''
+  loadProvinces().then(async () => {
+    const province = cambodiaPlaces.provinces.find((place) => place.name_en === address.province)
+    if (!province) return
+    await loadAddressChildren('districts', province.id)
+    const district = cambodiaPlaces.districts.find((place) => place.name_en === address.district)
+    if (!district) return
+    await loadAddressChildren('communes', district.id)
+    const commune = cambodiaPlaces.communes.find((place) => place.name_en === address.commune)
+    if (commune) await loadAddressChildren('villages', commune.id)
+  })
 }
 const removeAddress = (index) => {
   if (!window.confirm('Are you sure you want to remove this address?')) return
@@ -676,20 +736,16 @@ const printPreview = async () => {
         <template v-if="current.section === 'personal'">
           <section class="pp-section pp-section--card pp-section--basic" aria-labelledby="pp-basic-heading">
             <div class="pp-section__head"><span class="pp-section__icon"><AppIcon name="user" :size="18" /></span><span class="pp-section__heading"><strong id="pp-basic-heading">Basic Information</strong><small>Official identity and demographic records</small></span></div>
-            <div class="pp-contact-entry"><button type="button" class="pp-add" @click="showBasicEntry = !showBasicEntry"><AppIcon name="plus" :size="16" />Add new record</button></div>
-            <template v-if="showBasicEntry">
             <div class="pp-grid pp-grid--identity">
               <ProfileField label="Staff ID" field-id="pp-staff-id" hint="Assigned automatically">
                 <div class="pp-input-wrap"><input id="pp-staff-id" :value="staffId" readonly class="is-locked" /><AppIcon name="lock" :size="16" /></div>
               </ProfileField>
               <template v-for="field in basicFields" :key="field.key">
-                <ProfileField :label="field.label" :field-id="`pp-${field.key}`" :required="field.required" :error="err(field.key)" :hint="isLocked(field.key) ? 'On record — request a change to update it' : field.hint">
-                  <template v-if="isLocked(field.key)" #action>
-                    <button type="button" class="pp-link" :aria-expanded="draft.key === field.key" aria-controls="pp-request-panel" @click="draft.key === field.key ? closeRequest() : openRequest(field.key)">Request change</button>
+                <ProfileField :label="field.label" :field-id="`pp-${field.key}`" :hint="field.hint">
+                  <template v-if="['firstName', 'surname', 'khmerName', 'idNumber'].includes(field.key)" #action>
+                    <button type="button" class="pp-link" :aria-expanded="draft.key === field.key" aria-controls="pp-request-panel" @click="draft.key === field.key ? closeRequest() : openRequest(field.key)">Request</button>
                   </template>
-                  <div v-if="isLocked(field.key)" class="pp-input-wrap"><input v-bind="bind(field.key, `pp-${field.key}`)" :value="form[field.key]" readonly class="is-locked" /><AppIcon name="lock" :size="16" /></div>
-                  <select v-else-if="field.type === 'select'" v-bind="bind(field.key, `pp-${field.key}`)" v-model="form[field.key]"><option value="" disabled>Select…</option><option v-for="option in field.options" :key="option">{{ option }}</option></select>
-                  <input v-else v-bind="bind(field.key, `pp-${field.key}`)" v-model.trim="form[field.key]" :type="field.type || 'text'" :autocomplete="field.autocomplete || 'off'" :lang="field.lang" :max="field.type === 'date' ? today : undefined" />
+                  <div class="pp-input-wrap"><input :id="`pp-${field.key}`" :value="form[field.key] || ''" readonly class="is-locked" /><AppIcon name="lock" :size="16" /></div>
                 </ProfileField>
                 <div v-if="draft.key === field.key" id="pp-request-panel" class="pp-request-panel" role="region" :aria-label="`Request a change to ${field.label}`">
                   <p class="pp-request-panel__title">Request a change to <strong>{{ lower(field.label) }}</strong></p>
@@ -709,12 +765,6 @@ const printPreview = async () => {
                 </div>
               </template>
             </div>
-            <div class="pp-basic__record-action"><button type="button" class="pp-btn pp-btn--primary pp-btn--sm" :disabled="saving" @click="addBasicRecord"><AppIcon :name="editingBasicIndex === null ? 'plus' : 'check'" :size="15" />{{ saving ? 'Saving…' : editingBasicIndex === null ? 'Add' : 'Update' }}</button></div>
-            </template>
-            <div class="pp-contact-table-wrap"><table class="pp-contact-table pp-basic-table"><thead><tr><th>No</th><th>Staff ID</th><th>Full name</th><th>Gender / DOB</th><th>Birthplace / ID</th><th>Actions</th></tr></thead><tbody>
-              <tr v-for="(item, index) in form.basicRecords" :key="index"><td>{{ index + 1 }}</td><td>{{ item.staffId || staffId }}</td><td>{{ [item.firstName, item.surname].filter(Boolean).join(' ') || '—' }}<br /><small>{{ item.khmerName || '—' }}</small></td><td>{{ item.gender || '—' }}<br /><small>{{ item.dob || '—' }}</small></td><td>{{ item.birthPlace || '—' }}<br /><small>{{ item.idNumber || '—' }}</small></td><td><div class="pp-contact-actions"><button type="button" class="pp-contact-action" :aria-label="`Edit record ${index + 1}`" @click="editBasicRecord(index)"><AppIcon name="pen" :size="14" />Edit</button><button type="button" class="pp-contact-remove" :aria-label="`Remove record ${index + 1}`" @click="removeBasicRecord(index)"><AppIcon name="trash" :size="14" />Remove</button></div></td></tr>
-              <tr v-if="!form.basicRecords.length"><td colspan="6" class="pp-basic-table__empty">No records added yet.</td></tr>
-            </tbody></table></div>
           </section>
 
           <section class="pp-section pp-section--card" aria-labelledby="pp-contact-heading">
@@ -736,20 +786,21 @@ const printPreview = async () => {
 
           <section class="pp-section pp-section--card" aria-labelledby="pp-address-heading">
             <div class="pp-section__head"><span class="pp-section__icon"><AppIcon name="pin" :size="18" /></span><span class="pp-section__heading"><strong id="pp-address-heading">Permanent &amp; Current Residential Address</strong><small>Add and manage your residential addresses</small></span></div>
-            <div class="pp-contact-entry"><button type="button" class="pp-add" @click="showAddressEntry = !showAddressEntry"><AppIcon name="plus" :size="16" />Add new address</button></div>
+            <div class="pp-contact-entry"><button type="button" class="pp-add" @click="toggleAddressEntry"><AppIcon name="plus" :size="16" />Add new address</button></div>
             <div v-if="showAddressEntry" class="pp-address-entry">
               <select v-model="addressEntry.type" aria-label="Address type"><option>Permanent</option><option>Current</option></select>
               <input v-model.trim="addressEntry.houseNumber" aria-label="House number (optional)" placeholder="House number (optional)" />
               <input v-model.trim="addressEntry.streetNumber" aria-label="Street number (optional)" placeholder="Street number (optional)" />
-              <input v-model.trim="addressEntry.village" aria-label="Village" placeholder="Village *" />
-              <input v-model.trim="addressEntry.commune" aria-label="Commune" placeholder="Commune *" />
-              <input v-model.trim="addressEntry.district" aria-label="District" placeholder="District *" />
-              <input v-model.trim="addressEntry.province" aria-label="Province" placeholder="Province *" />
+              <select v-model="addressEntry.province" aria-label="Province" :disabled="loadingAddressPlaces || !cambodiaPlaces.provinces.length" @change="handleAddressProvinceChange"><option value="">{{ loadingAddressPlaces && !cambodiaPlaces.provinces.length ? 'Loading provinces…' : 'Select province *' }}</option><option v-for="place in cambodiaPlaces.provinces" :key="place.id" :value="place.name_en">{{ place.name_en }}</option></select>
+              <select v-model="addressEntry.district" aria-label="District" :disabled="!cambodiaPlaces.districts.length" @change="handleAddressDistrictChange"><option value="">Select district *</option><option v-for="place in cambodiaPlaces.districts" :key="place.id" :value="place.name_en">{{ place.name_en }}</option></select>
+              <select v-model="addressEntry.commune" aria-label="Commune" :disabled="!cambodiaPlaces.communes.length" @change="handleAddressCommuneChange"><option value="">Select commune *</option><option v-for="place in cambodiaPlaces.communes" :key="place.id" :value="place.name_en">{{ place.name_en }}</option></select>
+              <select v-model="addressEntry.village" aria-label="Village" :disabled="!cambodiaPlaces.villages.length"><option value="">Select village *</option><option v-for="place in cambodiaPlaces.villages" :key="place.id" :value="place.name_en">{{ place.name_en }}</option></select>
               <input v-model.trim="addressEntry.postalCode" aria-label="Postal code" placeholder="Postal code" />
-              <button type="button" class="pp-btn pp-btn--primary pp-btn--sm" :disabled="saving || !addressEntry.village || !addressEntry.commune || !addressEntry.district || !addressEntry.province" @click="addAddress"><AppIcon :name="editingAddressIndex === null ? 'plus' : 'check'" :size="15" />{{ saving ? 'Saving…' : editingAddressIndex === null ? 'Add' : 'Save' }}</button>
+              <p v-if="addressPlacesError" class="pp-address-entry__error" role="alert">{{ addressPlacesError }}</p>
+              <button type="button" class="pp-btn pp-btn--primary pp-btn--sm" :disabled="saving || loadingAddressPlaces || !addressEntry.village || !addressEntry.commune || !addressEntry.district || !addressEntry.province" @click="addAddress"><AppIcon :name="editingAddressIndex === null ? 'plus' : 'check'" :size="15" />{{ saving ? 'Saving…' : editingAddressIndex === null ? 'Add' : 'Save' }}</button>
             </div>
-            <div class="pp-contact-table-wrap"><table class="pp-contact-table"><thead><tr><th>No</th><th>Type</th><th>Address</th><th>Actions</th></tr></thead><tbody>
-              <tr v-for="(address, index) in form.addresses" :key="index"><td>{{ index + 1 }}</td><td>{{ address.type }}</td><td>{{ addressSummary(address) || '—' }}</td><td><div class="pp-contact-actions"><button type="button" class="pp-contact-action" :aria-label="`Edit address ${index + 1}`" @click="editAddress(index)"><AppIcon name="pen" :size="14" />Edit</button><button type="button" class="pp-contact-remove" :aria-label="`Remove address ${index + 1}`" @click="removeAddress(index)"><AppIcon name="trash" :size="14" />Remove</button></div></td></tr>
+            <div class="pp-contact-table-wrap"><table class="pp-contact-table"><thead><tr><th>No</th><th>Type</th><th>Home</th><th>Street</th><th>Village</th><th>Commune</th><th>District</th><th>Province</th><th>Postal code</th><th>Actions</th></tr></thead><tbody>
+              <tr v-for="(address, index) in form.addresses" :key="index"><td>{{ index + 1 }}</td><td>{{ address.type }}</td><td>{{ address.houseNumber || '—' }}</td><td>{{ address.streetNumber || '—' }}</td><td>{{ address.village || '—' }}</td><td>{{ address.commune || '—' }}</td><td>{{ address.district || '—' }}</td><td>{{ address.province || '—' }}</td><td>{{ address.postalCode || '—' }}</td><td><div class="pp-contact-actions"><button type="button" class="pp-contact-action" :aria-label="`Edit address ${index + 1}`" @click="editAddress(index)"><AppIcon name="pen" :size="14" />Edit</button><button type="button" class="pp-contact-remove" :aria-label="`Remove address ${index + 1}`" @click="removeAddress(index)"><AppIcon name="trash" :size="14" />Remove</button></div></td></tr>
             </tbody></table></div>
           </section>
         </template>
@@ -1050,6 +1101,7 @@ const printPreview = async () => {
 .pp-contact-entry__fields input, .pp-contact-entry__fields select { min-width: 0; height: 44px; padding: 0 14px; border: 1px solid #dce5ef; border-radius: 9px; background: #f4f7fa; color: #172b4d; font: inherit; }
 .pp-address-entry { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
 .pp-address-entry input, .pp-address-entry select { min-width: 0; height: 44px; padding: 0 14px; border: 1px solid #dce5ef; border-radius: 9px; background: #f4f7fa; color: #172b4d; font: inherit; }
+.pp-address-entry__error { grid-column: 1 / -1; margin: 0; color: #b42318; font-size: .85rem; }
 .pp-address-entry .pp-btn { justify-self: end; }
 .pp-contact-entry__fields input::placeholder { color: #91a1b8; }
 .pp-contact-entry__fields .pp-btn { grid-column: 2; justify-self: end; }
